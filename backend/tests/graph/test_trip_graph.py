@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.graph.builder import build_trip_graph
+from app.llm.errors import LLMRateLimitError
 from app.llm.fake import FakeLLM
 from app.providers.mock.adapters import (
     MockFlightProvider,
@@ -314,3 +315,43 @@ def test_property_revision_count_never_exceeds_3_across_random_budgets() -> None
         assert plan is not None
         assert 0 <= plan.revision_count <= 3
         assert plan.status in {"completed", "infeasible", "over_budget", "degraded"}
+
+
+class RetryThenSucceedLLM(FakeLLM):
+    def __init__(self) -> None:
+        super().__init__()
+        self.flight_attempts = 0
+
+    def select_flight(self, request, candidates, ceiling_minor, avoid_ids=None):
+        self.flight_attempts += 1
+        if self.flight_attempts == 1:
+            raise LLMRateLimitError("temporary flight failure")
+        return super().select_flight(request, candidates, ceiling_minor, avoid_ids=avoid_ids)
+
+
+class AlwaysRetryFailLLM(FakeLLM):
+    def select_flight(self, request, candidates, ceiling_minor, avoid_ids=None):
+        raise LLMRateLimitError("persistent flight failure")
+
+
+def test_retryable_worker_retry_succeeds_then_completes() -> None:
+    llm = RetryThenSucceedLLM()
+    graph = build_trip_graph(providers=_mock_providers(), llm=llm, max_revisions=3, clock=_clock)
+    req = _make_request(budget_inr=100000)
+
+    result = graph.invoke(_initial_state(req, trip_id="retry-success"))
+
+    assert result["final_plan"].status == "completed"
+    assert llm.flight_attempts == 2
+    assert result["retry_counts"]["flights"] == 1
+
+
+def test_retryable_worker_retry_failure_stays_degraded_and_never_retries_twice() -> None:
+    llm = AlwaysRetryFailLLM()
+    graph = build_trip_graph(providers=_mock_providers(), llm=llm, max_revisions=3, clock=_clock)
+    req = _make_request(budget_inr=100000)
+
+    result = graph.invoke(_initial_state(req, trip_id="retry-failure"))
+
+    assert result["final_plan"].status == "degraded"
+    assert result["retry_counts"]["flights"] == 1

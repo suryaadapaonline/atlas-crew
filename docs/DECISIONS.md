@@ -7,8 +7,8 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 - **Rationale:** Preserves true parallel multi-agent fan-out latency while still avoiding impossible airport-to-hotel/activity timing.
 
 ## ADR-002: LLM Model Tiering
-- **Decision:** Start with a fast model tier (`gemini-2.5-flash` configurable via `GEMINI_MODEL`) for all agents behind the `LLMClient` protocol; promote Manager/Optimizer to a larger model only if M8 evals justify it.
-- **Rationale:** Low latency, lower token cost during multi-round loops, and zero hardcoded model names.
+- **Decision:** All agents use `gemini-3.8-flash` by default. `LLM_FAST_MODEL` and `LLM_MANAGER_MODEL` remain separate configurable values, but both currently default to `gemini-3.8-flash` so one model serves every agent unless either setting is overridden. No model ID is hardcoded in agent code.
+- **Rationale:** Provides consistent real-model behavior now and keeps future fast/manager tiering possible without changing agent or graph code.
 
 ## ADR-003: Currency & Money Representation
 - **Decision:** Single base currency per trip, defaulting to `INR` (also supporting `USD`, `EUR`, `GBP`, `JPY`). All monetary amounts are stored and calculated strictly as integer minor units (e.g., paise or cents; 0-decimal currencies like `JPY` use `minor_factor = 1`).
@@ -39,10 +39,15 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-010: Strict Candidate-ID Rejection & Degraded Partial State
 - **Decision:** Any worker selection ID missing from the provider's candidate set is rejected (`NodeError(code="hallucinated_id")`, `status="error"`). When `errors` or worker failures exist, `budget_check` routes straight to `manager_finalize`, preserving healthy worker results and finalizing with `status="degraded"`.
 - **Rationale:** Prevents hallucinated IDs from entering `FinalPlan` and avoids running `budget_optimizer` over incomplete category totals.
+- **Superseded for retryable worker failures:** A retryable LLM/provider failure may be retried once via ADR-013; strict unknown-candidate-ID failures remain degraded immediately.
 
 ## ADR-011: Round-0 Quality Preference with Revision Relaxation
 - **Decision:** On Round 0, `flight_agent` prefers nonstop flights (`allow_layovers=False`) and `accommodation_agent` prefers central/mid areas (`widen_area=False`), falling back on empty results. When targeted by a `RevisionInstruction`, they relax to layover flights and outer-neighborhood stays.
 - **Rationale:** Matches real traveler trade-offs and demonstrates authentic multi-round budget negotiation between feasibility floors and initial selections.
+
+## ADR-013: One-Time Retryable Worker Retry
+- **Decision:** Supersedes the direct-finalize behavior of ADR-010 only for retryable worker failures. A worker may receive one targeted `Send` retry; retry counts are capped at one per category, and a success is recorded so stale initial errors do not degrade the plan. Retry exhaustion or a second failure finalizes with `status="degraded"`. Hallucinated IDs, validation failures, and non-retryable failures do not trigger this worker retry.
+- **Rationale:** Recovers transient LLM/provider outages without weakening candidate-ID rejection or allowing unbounded graph loops.
 
 ## ADR-012: Injectable Date Clock for Deterministic Validation
 - **Decision:** `TripRequest` reads an optional `"today"` date from Pydantic `ValidationInfo.context`, and `build_trip_graph` / `validate_input` accept `clock: Callable[[], date] = date.today`.

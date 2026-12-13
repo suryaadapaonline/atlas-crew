@@ -64,6 +64,13 @@ flowchart TD
 
 > Live exported diagram from compiled LangGraph: [docs/diagrams/trip_graph.mmd](diagrams/trip_graph.mmd)
 
+### Milestone 3 Implementation Notes
+- Gemini is injected through `LLMClient` via `GeminiClient`; fake and live implementations share the same graph contracts.
+- Calls use Pydantic response schemas, one schema/JSON repair retry, bounded backoff for transient 429/5xx/timeout failures, and per-run call/token guardrails.
+- Candidate data is fenced from instructions in prompt templates; flight/stay selections remain candidate-ID-only, while activity and narrative output receive code-side validation.
+- Narrative amounts are guarded against `BudgetReport` and replaced with a code-generated template on mismatch.
+- Retryable worker failures receive at most one targeted worker `Send` retry; the final status is degraded after retry exhaustion.
+
 ### Milestone 2 Implementation Notes
 - **Fan-in barrier (`defer=True`)**: `budget_check` uses LangGraph 1.3 `defer=True` rather than a static multi-source list edge so it executes once per round both after the 3-way `manager_plan` fan-out and after 1- or 2-worker targeted `Send` re-runs from `manager_revise`.
 - **Degraded short-circuit**: If any worker records a `NodeError` (provider error or rejected `hallucinated_id`), `budget_check` routes directly to `manager_finalize` so partial healthy state is preserved and `FinalPlan.status` is marked `degraded`.

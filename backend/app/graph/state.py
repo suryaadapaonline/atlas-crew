@@ -8,6 +8,7 @@ from app.schemas.plan import (
     ActivityResult,
     BudgetReport,
     CategoryAllocation,
+    CategoryName,
     FeasibilityResult,
     FinalPlan,
     FlightResult,
@@ -47,4 +48,7 @@ class TripState(TypedDict, total=False):
     revision_history: Annotated[list[RevisionRecord], operator.add]
     events: Annotated[list[AgentEvent], operator.add]
     errors: Annotated[list[NodeError], operator.add]
+    retry_counts: dict[str, int]
+    pending_retries: list[CategoryName]
+    retry_succeeded: Annotated[list[CategoryName], operator.add]
     final_plan: FinalPlan | None

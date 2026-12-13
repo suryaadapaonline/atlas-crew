@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     max_revisions: int = Field(default=3, ge=1, le=5)
 
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
-    llm_fast_model: str = "gemini-3.5-flash-lite"
+    llm_fast_model: str = "gemini-3.8-flash"
     llm_manager_model: str = "gemini-3.8-flash"
     llm_timeout_seconds: float = Field(default=25.0, gt=0.0)
     llm_max_retries: int = Field(default=3, ge=0, le=6)

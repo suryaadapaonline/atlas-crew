@@ -14,7 +14,7 @@ from app.graph.nodes.flight_agent import make_flight_agent_node
 from app.graph.nodes.manager import (
     finalize_infeasible,
     make_manager_finalize_node,
-    manager_plan,
+    make_manager_plan_node,
     manager_revise,
 )
 from app.graph.nodes.stay_agent import make_stay_agent_node
@@ -51,7 +51,7 @@ def build_trip_graph(
     builder.add_node("validate_input", make_validate_input_node(clock=clock))
     builder.add_node("feasibility_probe", make_feasibility_probe_node(providers))
     builder.add_node("finalize_infeasible", finalize_infeasible)
-    builder.add_node("manager_plan", manager_plan)
+    builder.add_node("manager_plan", make_manager_plan_node(llm))
     builder.add_node("flight_agent", make_flight_agent_node(providers, llm))
     builder.add_node("accommodation_agent", make_stay_agent_node(providers, llm))
     builder.add_node("activity_agent", make_activity_agent_node(providers, llm))
@@ -88,8 +88,30 @@ def build_trip_graph(
     builder.add_edge("accommodation_agent", "budget_check")
     builder.add_edge("activity_agent", "budget_check")
 
-    def route_after_budget_check(state: TripState) -> str:
-        errors = state.get("errors", [])
+    def route_after_budget_check(state: TripState) -> list[Send] | str:
+        pending_retries = state.get("pending_retries", [])
+        if pending_retries:
+            worker_state = dict(state)
+            return [
+                Send(CATEGORY_TO_NODE[category], worker_state)
+                for category in pending_retries
+            ]
+
+        retry_succeeded = set(state.get("retry_succeeded", []))
+        succeeded_nodes = {
+            "flights": "flight_agent",
+            "stay": "accommodation_agent",
+            "activities": "activity_agent",
+        }
+        succeeded_node_names = {
+            succeeded_nodes[category]
+            for category in retry_succeeded
+        }
+        errors = [
+            error
+            for error in state.get("errors", [])
+            if error.node not in succeeded_node_names
+        ]
         worker_statuses = [
             res.status
             for res in (
@@ -113,10 +135,13 @@ def build_trip_graph(
     builder.add_conditional_edges(
         "budget_check",
         route_after_budget_check,
-        {
-            "manager_finalize": "manager_finalize",
-            "budget_optimizer": "budget_optimizer",
-        },
+        [
+            "flight_agent",
+            "accommodation_agent",
+            "activity_agent",
+            "manager_finalize",
+            "budget_optimizer",
+        ],
     )
 
     builder.add_edge("budget_optimizer", "manager_revise")

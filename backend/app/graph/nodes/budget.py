@@ -52,8 +52,23 @@ def budget_check(state: TripState) -> dict:
             "daily_living_minor": report.daily_living_minor,
         },
     )
+    retry_counts = dict(state.get("retry_counts", {}))
+    pending_retries: list[str] = []
+    node_category = {
+        "flight_agent": "flights",
+        "accommodation_agent": "stay",
+        "activity_agent": "activities",
+    }
+    for error in state.get("errors", []):
+        category = node_category.get(error.node)
+        if category and error.retryable and retry_counts.get(category, 0) < 1:
+            retry_counts[category] = retry_counts.get(category, 0) + 1
+            pending_retries.append(category)
+
     return {
         "budget_report": report,
+        "retry_counts": retry_counts,
+        "pending_retries": list(dict.fromkeys(pending_retries)),
         "events": [event],
     }
 

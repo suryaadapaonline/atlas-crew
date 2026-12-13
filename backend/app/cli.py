@@ -11,6 +11,7 @@ from uuid import uuid4
 from app.config import get_settings
 from app.graph.builder import build_trip_graph
 from app.llm.fake import FakeLLM
+from app.llm.gemini import GeminiClient
 from app.providers.registry import get_providers
 from app.schemas.plan import FinalPlan
 from app.schemas.trip_request import CurrencyCode, TripPreferences, TripRequest
@@ -105,9 +106,14 @@ def _print_final_plan(plan: FinalPlan) -> None:
 
 def run_trip_cli(args: argparse.Namespace) -> int:
     """Execute the multi-agent graph and stream live events to stdout."""
-    settings = get_settings()
+    base_settings = get_settings()
+    settings = (
+        base_settings.model_copy(update={"llm_mode": args.llm})
+        if args.llm is not None
+        else base_settings
+    )
     providers = get_providers(settings)
-    llm = FakeLLM()
+    llm = GeminiClient(settings) if settings.llm_mode == "gemini" else FakeLLM()
 
     clock = (lambda: date.fromisoformat(args.today)) if args.today else date.today
     graph = build_trip_graph(
@@ -222,6 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["flights", "stay", "activities"],
     )
     run_cmd.add_argument("--today", default=None, help="Optional YYYY-MM-DD clock override")
+    run_cmd.add_argument("--llm", choices=["fake", "gemini"], default=None)
     run_cmd.set_defaults(func=run_trip_cli)
 
     diag_cmd = sub.add_parser(

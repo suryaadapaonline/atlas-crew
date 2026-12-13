@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from app.graph.nodes.events_helper import make_event
 from app.graph.state import TripState
 from app.llm.client import LLMClient
+from app.llm.errors import LLMError
+from app.llm.fake import build_template_summary
 from app.schemas.candidates import ActivityCandidate, FlightCandidate, StayCandidate
 from app.schemas.plan import (
     CategoryName,
@@ -19,36 +21,53 @@ from app.services.budget_math import (
 )
 from app.services.itinerary_sequencer import sequence_itinerary
 from app.services.money import format_money
+from app.services.narrative_guard import guard_narrative_summary
 
 
-def manager_plan(state: TripState) -> dict:
-    """Compute initial category ceilings from total budget and feasibility floors."""
-    request = state["request"]
-    feasibility = state["feasibility"]
-    assert request is not None and feasibility is not None
+def make_manager_plan_node(llm: LLMClient) -> Callable[[TripState], dict]:
+    """Compute initial category ceilings, optionally using LLM-proposed ratios."""
 
-    allocation = compute_initial_allocation(
-        request.budget_minor,
-        feasibility,
-        request.nights,
-        priority_category=request.preferences.priority_category,
-    )
-    event = make_event(
-        state,
-        agent="manager",
-        event_type="agent_completed",
-        message=(
-            f"Allocated initial ceilings: flights={format_money(allocation.flights_minor, request.currency)}, "
-            f"stay={format_money(allocation.stay_minor, request.currency)}, "
-            f"activities={format_money(allocation.activities_minor, request.currency)}, "
-            f"living_reserve={format_money(allocation.daily_living_floor_minor, request.currency)}."
-        ),
-        payload=allocation.model_dump(),
-    )
-    return {
-        "allocation": allocation,
-        "events": [event],
-    }
+    def manager_plan(state: TripState) -> dict:
+        request = state["request"]
+        feasibility = state["feasibility"]
+        assert request is not None and feasibility is not None
+
+        proposed_weights = None
+        try:
+            weights = llm.propose_allocation_weights(request, feasibility)
+            proposed_weights = (
+                weights.flights_pct,
+                weights.stay_pct,
+                weights.activities_pct,
+            )
+        except LLMError:
+            proposed_weights = None
+
+        allocation = compute_initial_allocation(
+            request.budget_minor,
+            feasibility,
+            request.nights,
+            priority_category=request.preferences.priority_category,
+            proposed_weights=proposed_weights,
+        )
+        event = make_event(
+            state,
+            agent="manager",
+            event_type="agent_completed",
+            message=(
+                f"Allocated initial ceilings: flights={format_money(allocation.flights_minor, request.currency)}, "
+                f"stay={format_money(allocation.stay_minor, request.currency)}, "
+                f"activities={format_money(allocation.activities_minor, request.currency)}, "
+                f"living_reserve={format_money(allocation.daily_living_floor_minor, request.currency)}."
+            ),
+            payload=allocation.model_dump(),
+        )
+        return {
+            "allocation": allocation,
+            "events": [event],
+        }
+
+    return manager_plan
 
 
 def manager_revise(state: TripState) -> dict:
@@ -160,7 +179,18 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
         request = state["request"]
         report = state.get("budget_report")
         feasibility = state.get("feasibility")
-        errors = state.get("errors", [])
+        retry_succeeded = set(state.get("retry_succeeded", []))
+        succeeded_nodes = {
+            "flights": "flight_agent",
+            "stay": "accommodation_agent",
+            "activities": "activity_agent",
+        }
+        succeeded_node_names = {succeeded_nodes[category] for category in retry_succeeded}
+        errors = [
+            error
+            for error in state.get("errors", [])
+            if error.node not in succeeded_node_names
+        ]
         revision_history = state.get("revision_history", [])
         assert request is not None
 
@@ -198,13 +228,32 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
             warnings.append(f"Plan exceeds budget by {gap} after {state.get('revision_count', 0)} revision(s).")
             suggestions.append(f"Increase budget by {gap} or shorten stay / adjust dates.")
 
-        summary = llm.summarize_plan(
-            request,
-            status,
-            selected_flight,
-            selected_stay,
-            report,
-            revision_history,
+        fallback_summary = build_template_summary(
+            request=request,
+            status=status,
+            selected_flight=selected_flight,
+            selected_stay=selected_stay,
+            budget_report=report,
+            revision_history=revision_history,
+        )
+        try:
+            llm_summary = llm.summarize_plan(
+                request,
+                status,
+                selected_flight,
+                selected_stay,
+                report,
+                revision_history,
+            )
+        except LLMError:
+            llm_summary = fallback_summary
+
+        summary, _ = guard_narrative_summary(
+            llm_summary,
+            currency=request.currency,
+            budget_minor=request.budget_minor,
+            budget_report=report,
+            fallback_summary=fallback_summary,
         )
 
         totals_by_rev = {

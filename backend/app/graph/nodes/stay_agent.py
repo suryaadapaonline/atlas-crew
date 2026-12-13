@@ -5,6 +5,7 @@ from collections.abc import Callable
 from app.graph.nodes.events_helper import make_event
 from app.graph.state import TripState
 from app.llm.client import LLMClient
+from app.llm.errors import LLMError
 from app.providers.base import ProviderError
 from app.providers.registry import ProviderBundle
 from app.schemas.events import NodeError
@@ -97,12 +98,27 @@ def make_stay_agent_node(
                 "events": events,
             }
 
-        selection = llm.select_stay(
-            request,
-            candidates,
-            ceiling_minor=ceiling,
-            avoid_ids=avoid_ids,
-        )
+        try:
+            selection = llm.select_stay(
+                request,
+                candidates,
+                ceiling_minor=ceiling,
+                avoid_ids=avoid_ids,
+            )
+        except LLMError as exc:
+            err = NodeError(
+                node="accommodation_agent",
+                code=exc.code,
+                message=str(exc),
+                recoverable=True,
+                retryable=exc.retryable,
+            )
+            events.append(make_event(state, agent="stay", event_type="error", offset=1, message=err.message, payload={"code": exc.code}))
+            return {
+                "stay_result": StayResult(status="error", rationale=err.message),
+                "errors": [err],
+                "events": events,
+            }
         by_id = {c.id: c for c in candidates}
         if selection.selected_id not in by_id:
             err = NodeError(
@@ -161,6 +177,10 @@ def make_stay_agent_node(
                 },
             )
         )
-        return {"stay_result": result, "events": events}
+        update = {"stay_result": result, "events": events}
+        if "stay" in state.get("pending_retries", []):
+            update["pending_retries"] = []
+            update["retry_succeeded"] = ["stay"]
+        return update
 
     return accommodation_agent
