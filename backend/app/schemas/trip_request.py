@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 CurrencyCode = Literal["INR", "USD", "EUR", "GBP", "JPY"]
 Pace = Literal["relaxed", "balanced", "packed"]
@@ -50,8 +50,9 @@ class TripRequest(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_trip_dates_and_route(self) -> "TripRequest":
-        today = date.today()
+    def validate_trip_dates_and_route(self, info: ValidationInfo) -> "TripRequest":
+        ctx_today = info.context.get("today") if isinstance(info.context, dict) else None
+        today = ctx_today if isinstance(ctx_today, date) else date.today()
         if self.start_date < today:
             raise ValueError("start_date cannot be in the past.")
         if self.end_date <= self.start_date:

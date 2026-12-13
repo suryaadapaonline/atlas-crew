@@ -48,17 +48,26 @@ flowchart TD
     F --> BC
     A --> BC
     AC --> BC
-    BC[budget_check<br/>deterministic totals<br/>fan-in barrier]
-    BC -- total <= budget --> MF[manager_finalize]
+    BC[budget_check defer=True<br/>deterministic totals & fan-in]
+    BC -- errors / degraded --> MF[manager_finalize]
+    BC -- total <= budget --> MF
     BC -- over budget AND revision_count < 3 --> BO[budget_optimizer<br/>LLM trade-off advice]
     BC -- over budget AND revision_count >= 3 --> MF
     BO --> MR[manager_revise<br/>validates advice, sets new ceilings,<br/>revision_count += 1]
     MR -. Send only targeted agents .-> F
     MR -. .-> A
     MR -. .-> AC
+    MR -. no slack left .-> MF
     MF --> E([END])
     FI --> E
 ```
+
+> Live exported diagram from compiled LangGraph: [docs/diagrams/trip_graph.mmd](diagrams/trip_graph.mmd)
+
+### Milestone 2 Implementation Notes
+- **Fan-in barrier (`defer=True`)**: `budget_check` uses LangGraph 1.3 `defer=True` rather than a static multi-source list edge so it executes once per round both after the 3-way `manager_plan` fan-out and after 1- or 2-worker targeted `Send` re-runs from `manager_revise`.
+- **Degraded short-circuit**: If any worker records a `NodeError` (provider error or rejected `hallucinated_id`), `budget_check` routes directly to `manager_finalize` so partial healthy state is preserved and `FinalPlan.status` is marked `degraded`.
+- **Empty-instruction fallback**: If `manager_revise` finds zero categories with remaining slack above their floors, `route_revisions` exits cleanly to `manager_finalize`.
 
 ## 3. Milestone Roadmap
 

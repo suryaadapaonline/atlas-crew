@@ -1,0 +1,311 @@
+"""Manager supervisor nodes: plan, revise (with deterministic guard), and finalize."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from app.graph.nodes.events_helper import make_event
+from app.graph.state import TripState
+from app.llm.client import LLMClient
+from app.schemas.candidates import ActivityCandidate, FlightCandidate, StayCandidate
+from app.schemas.plan import (
+    CategoryName,
+    FinalPlan,
+    RevisionRecord,
+    TripStatus,
+)
+from app.services.budget_math import (
+    compute_initial_allocation,
+    validate_or_rebalance_ceilings,
+)
+from app.services.itinerary_sequencer import sequence_itinerary
+from app.services.money import format_money
+
+
+def manager_plan(state: TripState) -> dict:
+    """Compute initial category ceilings from total budget and feasibility floors."""
+    request = state["request"]
+    feasibility = state["feasibility"]
+    assert request is not None and feasibility is not None
+
+    allocation = compute_initial_allocation(
+        request.budget_minor,
+        feasibility,
+        request.nights,
+        priority_category=request.preferences.priority_category,
+    )
+    event = make_event(
+        state,
+        agent="manager",
+        event_type="agent_completed",
+        message=(
+            f"Allocated initial ceilings: flights={format_money(allocation.flights_minor, request.currency)}, "
+            f"stay={format_money(allocation.stay_minor, request.currency)}, "
+            f"activities={format_money(allocation.activities_minor, request.currency)}, "
+            f"living_reserve={format_money(allocation.daily_living_floor_minor, request.currency)}."
+        ),
+        payload=allocation.model_dump(),
+    )
+    return {
+        "allocation": allocation,
+        "events": [event],
+    }
+
+
+def manager_revise(state: TripState) -> dict:
+    """
+    Validate optimizer advice deterministically, update ceilings, and emit targeted instructions.
+
+    This is the ONLY node permitted to increment `revision_count`.
+    """
+    request = state["request"]
+    report = state["budget_report"]
+    allocation = state["allocation"]
+    feasibility = state["feasibility"]
+    advice = state.get("optimizer_advice")
+    assert (
+        request is not None
+        and report is not None
+        and allocation is not None
+        and feasibility is not None
+    )
+
+    avoid_map: dict[CategoryName, list[str]] = {}
+    flight_res = state.get("flight_result")
+    if flight_res and flight_res.selected_id:
+        avoid_map["flights"] = [flight_res.selected_id]
+    stay_res = state.get("stay_result")
+    if stay_res and stay_res.selected_id:
+        avoid_map["stay"] = [stay_res.selected_id]
+
+    new_alloc, instructions, used_fallback = validate_or_rebalance_ceilings(
+        advice,
+        report,
+        allocation,
+        feasibility,
+        priority_category=request.preferences.priority_category,
+        avoid_ids_by_category=avoid_map,
+    )
+
+    next_rev = state.get("revision_count", 0) + 1
+    targeted_categories = [inst.category for inst in instructions]
+    record = RevisionRecord(
+        revision_no=next_rev,
+        total_before_minor=report.total_minor,
+        total_after_minor=None,
+        targeted_categories=targeted_categories,
+        instructions=instructions,
+        used_fallback_rule=used_fallback,
+        timestamp=datetime.now(UTC),
+    )
+
+    event = make_event(
+        state,
+        agent="manager",
+        event_type="revision_issued",
+        message=(
+            f"Revision #{next_rev}: targeting {targeted_categories or ['none']} "
+            f"(before={format_money(report.total_minor, request.currency)}, "
+            f"fallback={used_fallback})."
+        ),
+        payload={
+            "revision_no": next_rev,
+            "targeted_categories": targeted_categories,
+            "new_allocation": new_alloc.model_dump(),
+            "used_fallback_rule": used_fallback,
+        },
+    )
+
+    return {
+        "allocation": new_alloc,
+        "pending_instructions": instructions,
+        "revision_count": next_rev,
+        "revision_history": [record],
+        "events": [event],
+    }
+
+
+def _selected_flight(state: TripState) -> FlightCandidate | None:
+    res = state.get("flight_result")
+    if not res or not res.selected_id:
+        return None
+    for cand in res.candidates:
+        if cand.id == res.selected_id:
+            return cand
+    return None
+
+
+def _selected_stay(state: TripState) -> StayCandidate | None:
+    res = state.get("stay_result")
+    if not res or not res.selected_id:
+        return None
+    for cand in res.candidates:
+        if cand.id == res.selected_id:
+            return cand
+    return None
+
+
+def _selected_activities(state: TripState) -> list[ActivityCandidate]:
+    res = state.get("activity_result")
+    if not res or not res.day_plans:
+        return []
+    chosen_ids = [item.candidate_id for day in res.day_plans for item in day.items]
+    by_id = {c.id: c for c in res.candidates}
+    return [by_id[cid] for cid in chosen_ids if cid in by_id]
+
+
+def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
+    """Build the manager_finalize node that sequences the itinerary and summarizes."""
+
+    def manager_finalize(state: TripState) -> dict:
+        request = state["request"]
+        report = state.get("budget_report")
+        feasibility = state.get("feasibility")
+        errors = state.get("errors", [])
+        revision_history = state.get("revision_history", [])
+        assert request is not None
+
+        flight_res = state.get("flight_result")
+        stay_res = state.get("stay_result")
+        activity_res = state.get("activity_result")
+
+        worker_failed = any(
+            res is not None and res.status in ("error", "no_results")
+            for res in (flight_res, stay_res, activity_res)
+        )
+
+        status: TripStatus
+        if errors or worker_failed:
+            status = "degraded"
+        elif report is not None and not report.within_budget:
+            status = "over_budget"
+        else:
+            status = "completed"
+
+        selected_flight = _selected_flight(state)
+        selected_stay = _selected_stay(state)
+        chosen_activities = _selected_activities(state)
+
+        day_plans = (
+            sequence_itinerary(request, chosen_activities, selected_stay, selected_flight)
+            if chosen_activities
+            else []
+        )
+
+        warnings: list[str] = [f"{e.node}: {e.message}" for e in errors]
+        suggestions: list[str] = []
+        if status == "over_budget" and report is not None:
+            gap = format_money(report.overrun_minor, request.currency)
+            warnings.append(f"Plan exceeds budget by {gap} after {state.get('revision_count', 0)} revision(s).")
+            suggestions.append(f"Increase budget by {gap} or shorten stay / adjust dates.")
+
+        summary = llm.summarize_plan(
+            request,
+            status,
+            selected_flight,
+            selected_stay,
+            report,
+            revision_history,
+        )
+
+        totals_by_rev = {
+            ev.revision_no: ev.payload["total_minor"]
+            for ev in state.get("events", [])
+            if ev.event_type == "budget_checked" and "total_minor" in ev.payload
+        }
+        enriched_history = [
+            rec.model_copy(update={"total_after_minor": totals_by_rev.get(rec.revision_no)})
+            for rec in revision_history
+        ]
+
+        final_plan = FinalPlan(
+            trip_id=state.get("trip_id", "unknown"),
+            status=status,
+            currency=request.currency,
+            summary=summary,
+            selected_flight=selected_flight,
+            selected_stay=selected_stay,
+            day_plans=day_plans,
+            budget_report=report,
+            feasibility=feasibility,
+            revision_count=state.get("revision_count", 0),
+            revision_history=enriched_history,
+            warnings=warnings,
+            suggestions=suggestions,
+        )
+
+        events = [
+            make_event(
+                state,
+                agent="manager",
+                event_type="plan_ready",
+                offset=0,
+                message=f"Final plan ready with status={status}.",
+                payload={"status": status},
+            ),
+            make_event(
+                state,
+                agent="system",
+                event_type="done",
+                offset=1,
+                message="Orchestration finished.",
+                payload={"status": status},
+            ),
+        ]
+
+        return {
+            "status": status,
+            "final_plan": final_plan,
+            "events": events,
+        }
+
+    return manager_finalize
+
+
+def finalize_infeasible(state: TripState) -> dict:
+    """Early-exit finalizer when pre-LLM feasibility probe detects floor > budget."""
+    request = state["request"]
+    feasibility = state["feasibility"]
+    assert request is not None and feasibility is not None
+
+    shortfall = format_money(feasibility.shortfall_minor, request.currency)
+    floor_str = format_money(feasibility.floor_cost_minor, request.currency)
+    budget_str = format_money(request.budget_minor, request.currency)
+
+    summary = (
+        f"Trip {request.origin} -> {request.destination} ({request.nights} night(s)) "
+        f"is infeasible under budget {budget_str}: minimum floor is {floor_str} "
+        f"(shortfall {shortfall})."
+    )
+    final_plan = FinalPlan(
+        trip_id=state.get("trip_id", "unknown"),
+        status="infeasible",
+        currency=request.currency,
+        summary=summary,
+        feasibility=feasibility,
+        revision_count=0,
+        warnings=[f"Budget shortfall of {shortfall} below minimum viable floor."],
+        suggestions=feasibility.suggestions,
+    )
+    events = [
+        make_event(
+            state,
+            agent="manager",
+            event_type="plan_ready",
+            offset=0,
+            message=summary,
+            payload={"status": "infeasible", "shortfall_minor": feasibility.shortfall_minor},
+        ),
+        make_event(
+            state,
+            agent="system",
+            event_type="done",
+            offset=1,
+            message="Orchestration finished early (infeasible budget).",
+            payload={"status": "infeasible"},
+        ),
+    ]
+    return {
+        "status": "infeasible",
+        "final_plan": final_plan,
+        "events": events,
+    }

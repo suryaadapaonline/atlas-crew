@@ -89,32 +89,42 @@ def compute_initial_allocation(
     feasibility: FeasibilityResult,
     nights: int,
     priority_category: PriorityCategory | None = None,
+    proposed_weights: tuple[int, int, int] | None = None,
 ) -> CategoryAllocation:
-    """Allocate initial 40/35/25 ceilings (clamped to floors) out of spendable budget."""
+    """Allocate initial ceilings (clamped to floors) out of spendable budget."""
     living_floor = feasibility.min_daily_living_minor
     spendable = max(0, budget_minor - living_floor)
 
-    # Base weights sum to 100.
-    weights: dict[CategoryName, int] = {
-        "flights": 40,
-        "stay": 35,
-        "activities": 25,
-    }
+    if (
+        proposed_weights is not None
+        and sum(proposed_weights) == 100
+        and all(w >= 5 for w in proposed_weights)
+    ):
+        weights: dict[CategoryName, int] = {
+            "flights": proposed_weights[0],
+            "stay": proposed_weights[1],
+            "activities": proposed_weights[2],
+        }
+    else:
+        weights = {
+            "flights": 40,
+            "stay": 35,
+            "activities": 25,
+        }
+        # Longer trips shift more share toward lodging; short trips toward flights.
+        if nights >= 6:
+            weights["flights"] -= 5
+            weights["stay"] += 5
+        elif nights <= 2:
+            weights["flights"] += 5
+            weights["activities"] -= 5
 
-    # Longer trips shift more share toward lodging; short trips toward flights.
-    if nights >= 6:
-        weights["flights"] -= 5
-        weights["stay"] += 5
-    elif nights <= 2:
-        weights["flights"] += 5
-        weights["activities"] -= 5
-
-    if priority_category is not None:
-        for cat in weights:
-            if cat == priority_category:
-                weights[cat] += 6
-            else:
-                weights[cat] -= 3
+        if priority_category is not None:
+            for cat in weights:
+                if cat == priority_category:
+                    weights[cat] += 6
+                else:
+                    weights[cat] -= 3
 
     floors: dict[CategoryName, int] = {
         "flights": feasibility.min_flight_minor,

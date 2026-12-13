@@ -31,3 +31,19 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 
 ## ADR-008: Idempotency & Rate Limiting
 - **Decision:** Include `idempotency_key` in the `TripRequest` / `trips` schema from Day 1; implement request-level rate limiting alongside M4/M6 API wiring.
+
+## ADR-009: Deferred Fan-In Barrier for Targeted `Send` Re-runs
+- **Decision:** Register `budget_check` with `defer=True` in LangGraph 1.3 (`add_node("budget_check", budget_check, defer=True)`) and individual edges from each worker, instead of a static list-barrier edge (`add_edge([flight, stay, activity], "budget_check")`).
+- **Rationale:** A static list-barrier requires all three workers to run before firing and stalls when `manager_revise` dispatches only 1 or 2 workers via `Send`. `defer=True` fires `budget_check` exactly once after all active tasks in the round complete—whether 3 workers or 1.
+
+## ADR-010: Strict Candidate-ID Rejection & Degraded Partial State
+- **Decision:** Any worker selection ID missing from the provider's candidate set is rejected (`NodeError(code="hallucinated_id")`, `status="error"`). When `errors` or worker failures exist, `budget_check` routes straight to `manager_finalize`, preserving healthy worker results and finalizing with `status="degraded"`.
+- **Rationale:** Prevents hallucinated IDs from entering `FinalPlan` and avoids running `budget_optimizer` over incomplete category totals.
+
+## ADR-011: Round-0 Quality Preference with Revision Relaxation
+- **Decision:** On Round 0, `flight_agent` prefers nonstop flights (`allow_layovers=False`) and `accommodation_agent` prefers central/mid areas (`widen_area=False`), falling back on empty results. When targeted by a `RevisionInstruction`, they relax to layover flights and outer-neighborhood stays.
+- **Rationale:** Matches real traveler trade-offs and demonstrates authentic multi-round budget negotiation between feasibility floors and initial selections.
+
+## ADR-012: Injectable Date Clock for Deterministic Validation
+- **Decision:** `TripRequest` reads an optional `"today"` date from Pydantic `ValidationInfo.context`, and `build_trip_graph` / `validate_input` accept `clock: Callable[[], date] = date.today`.
+- **Rationale:** Ensures date validation tests and reproducible CLI runs remain stable regardless of wall-clock date.

@@ -1,4 +1,4 @@
-"""Typed SSE and logging event schemas."""
+"""Typed SSE, metrics, and logging event schemas."""
 
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -14,11 +14,22 @@ EventType = Literal[
     "agent_completed",
     "budget_checked",
     "revision_issued",
+    "worker_retry_issued",
     "plan_ready",
     "warning",
     "error",
     "done",
 ]
+
+
+class LLMMetrics(BaseModel):
+    """Per-call LLM observability metrics (feeds SSE events and M6 agent_logs)."""
+
+    tokens_in: int = Field(default=0, ge=0)
+    tokens_out: int = Field(default=0, ge=0)
+    latency_ms: int = Field(default=0, ge=0)
+    model: str
+    prompt_version: str
 
 
 class AgentEvent(BaseModel):
@@ -41,4 +52,5 @@ class NodeError(BaseModel):
     code: str
     message: str
     recoverable: bool = True
+    retryable: bool = False
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))

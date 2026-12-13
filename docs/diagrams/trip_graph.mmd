@@ -1,0 +1,41 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	validate_input(validate_input)
+	feasibility_probe(feasibility_probe)
+	finalize_infeasible(finalize_infeasible)
+	manager_plan(manager_plan)
+	flight_agent(flight_agent)
+	accommodation_agent(accommodation_agent)
+	activity_agent(activity_agent)
+	budget_check(budget_check<hr/><small><em>defer = True</em></small>)
+	budget_optimizer(budget_optimizer)
+	manager_revise(manager_revise)
+	manager_finalize(manager_finalize)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> validate_input;
+	accommodation_agent --> budget_check;
+	activity_agent --> budget_check;
+	budget_check -.-> budget_optimizer;
+	budget_check -.-> manager_finalize;
+	budget_optimizer --> manager_revise;
+	feasibility_probe -.-> finalize_infeasible;
+	feasibility_probe -.-> manager_plan;
+	flight_agent --> budget_check;
+	manager_plan --> accommodation_agent;
+	manager_plan --> activity_agent;
+	manager_plan --> flight_agent;
+	manager_revise -.-> accommodation_agent;
+	manager_revise -.-> activity_agent;
+	manager_revise -.-> flight_agent;
+	manager_revise -.-> manager_finalize;
+	validate_input --> feasibility_probe;
+	finalize_infeasible --> __end__;
+	manager_finalize --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
