@@ -82,10 +82,13 @@ def main() -> int:
             "retry_succeeded": [],
         }
         final = None
+        state_errors = []
         for update in graph.stream(initial, stream_mode="updates"):
             for node_output in update.values():
-                if isinstance(node_output, dict) and node_output.get("final_plan") is not None:
-                    final = node_output["final_plan"]
+                if isinstance(node_output, dict):
+                    state_errors.extend(node_output.get("errors", []))
+                    if node_output.get("final_plan") is not None:
+                        final = node_output["final_plan"]
 
         if final is None:
             print(f"FAIL {name}: graph returned no final plan")
@@ -106,6 +109,11 @@ def main() -> int:
             f"{name}: status={final.status} total={final.budget_report.total_minor if final.budget_report else 0} "
             f"revisions={final.revision_count} tokens={tokens} all_ids_valid={all_ids_valid} metrics_calls={len(metrics)}"
         )
+        for error in state_errors:
+            print(
+                f"  error: node={error.node} code={error.code} "
+                f"message={error.message} retryable={error.retryable}"
+            )
 
     return 0
 
