@@ -7,7 +7,11 @@ from app.graph.state import TripState
 from app.providers.base import ProviderError
 from app.providers.registry import ProviderBundle
 from app.schemas.events import NodeError
-from app.services.budget_math import compute_daily_living_floor, evaluate_feasibility
+from app.services.budget_math import (
+    compute_daily_living_floor,
+    evaluate_feasibility,
+    minimum_activity_floor_minor,
+)
 from app.services.money import format_money
 
 
@@ -76,8 +80,7 @@ def make_feasibility_probe_node(
         min_activity = 0
         try:
             activities = providers.places.search_activities(request)
-            if activities:
-                min_activity = min(a.price_minor for a in activities)
+            min_activity = minimum_activity_floor_minor(request, activities)
         except ProviderError as exc:
             errors.append(
                 NodeError(

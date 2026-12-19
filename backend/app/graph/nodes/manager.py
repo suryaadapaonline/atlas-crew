@@ -19,7 +19,7 @@ from app.services.budget_math import (
     compute_initial_allocation,
     validate_or_rebalance_ceilings,
 )
-from app.services.itinerary_sequencer import sequence_itinerary
+from app.services.itinerary_sequencer import minimum_activity_counts, sequence_itinerary
 from app.services.money import format_money
 from app.services.narrative_guard import guard_narrative_summary
 
@@ -214,15 +214,33 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
         selected_flight = _selected_flight(state)
         selected_stay = _selected_stay(state)
         chosen_activities = _selected_activities(state)
-
-        day_plans = (
-            sequence_itinerary(request, chosen_activities, selected_stay, selected_flight)
-            if chosen_activities
-            else []
+        available_activities = activity_res.candidates if activity_res is not None else []
+        day_plans = sequence_itinerary(
+            request,
+            chosen_activities,
+            selected_stay,
+            selected_flight,
+            available_activities=available_activities,
         )
 
         warnings: list[str] = [f"{e.node}: {e.message}" for e in errors]
         suggestions: list[str] = []
+        activity_minima = minimum_activity_counts(
+            request,
+            available_activities,
+            selected_flight,
+        )
+        minimum_warnings: list[str] = []
+        for day_index, required_count in activity_minima.items():
+            scheduled_count = len(day_plans[day_index - 1].items)
+            if scheduled_count < required_count:
+                minimum_warnings.append(
+                    f"Activity minimum not met on Day {day_index}: scheduled {scheduled_count} of "
+                    f"{required_count}; budget, candidate availability, or timing limited the plan."
+                )
+        warnings.extend(minimum_warnings)
+        if state.get("slack_pass_warning"):
+            warnings.append(state["slack_pass_warning"])
         if status == "over_budget" and report is not None:
             gap = format_money(report.overrun_minor, request.currency)
             warnings.append(f"Plan exceeds budget by {gap} after {state.get('revision_count', 0)} revision(s).")
@@ -300,6 +318,16 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 payload={"status": status},
             ),
         ]
+        for offset, warning in enumerate(minimum_warnings, start=len(events)):
+            events.append(
+                make_event(
+                    state,
+                    agent="activity",
+                    event_type="warning",
+                    offset=offset,
+                    message=warning,
+                )
+            )
 
         return {
             "status": status,

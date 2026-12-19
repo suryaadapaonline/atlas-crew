@@ -17,6 +17,7 @@ from app.graph.nodes.manager import (
     make_manager_plan_node,
     manager_revise,
 )
+from app.graph.nodes.remaining_slack import make_remaining_slack_node
 from app.graph.nodes.stay_agent import make_stay_agent_node
 from app.graph.nodes.validate_input import make_validate_input_node
 from app.graph.state import TripState
@@ -36,6 +37,7 @@ def build_trip_graph(
     providers: ProviderBundle,
     llm: LLMClient,
     max_revisions: int = 3,
+    activity_slack_threshold_minor: int = 5000,
     clock: Callable[[], date] = date.today,
 ) -> CompiledStateGraph:
     """
@@ -57,6 +59,7 @@ def build_trip_graph(
     builder.add_node("activity_agent", make_activity_agent_node(providers, llm))
     builder.add_node("budget_check", budget_check, defer=True)
     builder.add_node("budget_optimizer", make_budget_optimizer_node(llm))
+    builder.add_node("use_remaining_slack", make_remaining_slack_node(llm))
     builder.add_node("manager_revise", manager_revise)
     builder.add_node("manager_finalize", make_manager_finalize_node(llm))
 
@@ -126,6 +129,11 @@ def build_trip_graph(
 
         report = state.get("budget_report")
         if report is not None and report.within_budget:
+            if (
+                not state.get("slack_pass_done", False)
+                and report.remaining_minor > activity_slack_threshold_minor
+            ):
+                return "use_remaining_slack"
             return "manager_finalize"
 
         if state.get("revision_count", 0) < max_revisions:
@@ -141,8 +149,11 @@ def build_trip_graph(
             "activity_agent",
             "manager_finalize",
             "budget_optimizer",
+            "use_remaining_slack",
         ],
     )
+
+    builder.add_edge("use_remaining_slack", "budget_check")
 
     builder.add_edge("budget_optimizer", "manager_revise")
 

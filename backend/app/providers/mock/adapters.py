@@ -5,6 +5,7 @@ from typing import Literal
 
 from app.providers.base import ProviderError
 from app.providers.mock.catalog import (
+    activity_specs,
     deterministic_hash_int,
     flight_base_usd_minor,
     resolve_city_profile,
@@ -262,7 +263,9 @@ class MockPlacesProvider:
         profile = resolve_city_profile(request.destination)
         candidates: list[ActivityCandidate] = []
 
-        for idx, (name, category, tod, dur, usd_pp, desc) in enumerate(profile.activities):
+        for idx, (name, category, tod, dur, usd_pp, neighborhood, desc) in enumerate(
+            activity_specs(profile)
+        ):
             price_minor = (
                 0
                 if usd_pp == 0
@@ -278,11 +281,6 @@ class MockPlacesProvider:
 
             tier: CandidateTier = (
                 "budget" if usd_pp <= 800 else ("mid" if usd_pp <= 3000 else "premium")
-            )
-            neighborhood = (
-                profile.central_neighborhood
-                if idx % 3 == 0
-                else (profile.mid_neighborhood if idx % 3 == 1 else profile.outer_neighborhood)
             )
             lat_delta = ((idx % 5) - 2) * 0.006
             lon_delta = (((idx + 2) % 5) - 2) * 0.006

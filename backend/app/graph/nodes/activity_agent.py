@@ -11,7 +11,11 @@ from app.providers.registry import ProviderBundle
 from app.schemas.candidates import ActivityCandidate
 from app.schemas.events import NodeError
 from app.schemas.plan import ActivityResult, RevisionInstruction
-from app.services.itinerary_sequencer import PACE_MAX_ITEMS_PER_DAY, sequence_itinerary
+from app.services.itinerary_sequencer import (
+    PACE_MAX_ITEMS_PER_DAY,
+    minimum_activity_counts,
+    sequence_itinerary,
+)
 from app.services.money import format_money
 
 
@@ -32,14 +36,52 @@ def _activity_selection_is_valid(selection, candidates, ceiling_minor, request) 
     if sum(by_id[cid].price_minor for cid in ids) > ceiling_minor:
         return "activity total exceeds ceiling"
     max_per_day = PACE_MAX_ITEMS_PER_DAY[request.preferences.pace]
-    counts: dict[int, int] = {}
     for day in selection.day_plans:
-        counts[day.day_index] = len(day.candidate_ids)
         if day.day_index < 1 or day.day_index > request.days:
             return "activity day_index outside trip range"
         if len(day.candidate_ids) > max_per_day:
             return "activity count exceeds pace limit"
     return None
+
+
+def _ensure_minimum_activity_ids(selection, candidates, ceiling_minor, request) -> list[str]:
+    """Fill best-effort daily minima with the cheapest provider candidate IDs."""
+    selected_ids = selection.selected_ids
+    required_count = sum(minimum_activity_counts(request, candidates).values())
+    if len(selected_ids) >= required_count:
+        return selected_ids
+
+    max_count = request.days * PACE_MAX_ITEMS_PER_DAY[request.preferences.pace]
+    chosen: list[ActivityCandidate] = []
+    chosen_ids: set[str] = set()
+    spent = 0
+    for candidate in sorted(
+        candidates,
+        key=lambda item: (
+            item.price_minor,
+            item.category.casefold() not in request.preferences.interests,
+            item.id,
+        ),
+    ):
+        if len(chosen) >= required_count or len(chosen) >= max_count:
+            break
+        if spent + candidate.price_minor <= ceiling_minor:
+            chosen.append(candidate)
+            chosen_ids.add(candidate.id)
+            spent += candidate.price_minor
+
+    by_id = {candidate.id: candidate for candidate in candidates}
+    for candidate_id in selected_ids:
+        candidate = by_id[candidate_id]
+        if (
+            candidate_id not in chosen_ids
+            and len(chosen) < max_count
+            and spent + candidate.price_minor <= ceiling_minor
+        ):
+            chosen.append(candidate)
+            chosen_ids.add(candidate_id)
+            spent += candidate.price_minor
+    return [candidate.id for candidate in chosen]
 
 
 def _deterministic_activity_selection(candidates, ceiling_minor, request):
@@ -131,6 +173,16 @@ def make_activity_agent_node(
                     message="No activity candidates returned by provider.",
                 )
             )
+            events.append(
+                make_event(
+                    state,
+                    agent="activity",
+                    event_type="warning",
+                    offset=2,
+                    message="No selected activities match the requested interests.",
+                    payload={"requested_interests": request.preferences.interests},
+                )
+            )
             return {
                 "activity_result": ActivityResult(
                     status="no_results",
@@ -206,9 +258,16 @@ def make_activity_agent_node(
                 "events": events,
             }
 
-        chosen = [by_id[cid] for cid in selection.selected_ids]
+        selected_ids = _ensure_minimum_activity_ids(selection, candidates, ceiling, request)
+        chosen = [by_id[cid] for cid in selected_ids]
         total_cost = sum(c.price_minor for c in chosen)
-        day_plans = sequence_itinerary(request, chosen, selected_stay=None, selected_flight=None)
+        day_plans = sequence_itinerary(
+            request,
+            chosen,
+            selected_stay=None,
+            selected_flight=None,
+            available_activities=candidates,
+        )
         exceeds = total_cost > ceiling
 
         result = ActivityResult(
@@ -237,6 +296,18 @@ def make_activity_agent_node(
                 },
             )
         )
+        requested_interests = set(request.preferences.interests)
+        if not any(candidate.category.casefold() in requested_interests for candidate in chosen):
+            events.append(
+                make_event(
+                    state,
+                    agent="activity",
+                    event_type="warning",
+                    offset=len(events),
+                    message="No selected activities match the requested interests.",
+                    payload={"requested_interests": sorted(requested_interests)},
+                )
+            )
         update = {"activity_result": result, "events": events}
         if "activities" in state.get("pending_retries", []):
             update["pending_retries"] = []

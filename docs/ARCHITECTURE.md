@@ -50,7 +50,9 @@ flowchart TD
     AC --> BC
     BC[budget_check defer=True<br/>deterministic totals & fan-in]
     BC -- errors / degraded --> MF[manager_finalize]
-    BC -- total <= budget --> MF
+    BC -- completed & slack above threshold --> US[use_remaining_slack<br/>one ID-only activity pass]
+    US --> BC
+    BC -- completed & no qualifying slack --> MF
     BC -- over budget AND revision_count < 3 --> BO[budget_optimizer<br/>LLM trade-off advice]
     BC -- over budget AND revision_count >= 3 --> MF
     BO --> MR[manager_revise<br/>validates advice, sets new ceilings,<br/>revision_count += 1]
@@ -70,6 +72,10 @@ flowchart TD
 - Candidate data is fenced from instructions in prompt templates; flight/stay selections remain candidate-ID-only, while activity and narrative output receive code-side validation.
 - Narrative amounts are guarded against `BudgetReport` and replaced with a code-generated template on mismatch.
 - Retryable worker failures receive at most one targeted worker `Send` retry; the final status is degraded after retry exhaustion.
+- The activity selector targets at least one item on flight-constrained first/last days and two on full days when candidate timing and the activity ceiling allow. An unmet target is retained as a visible plan warning and event. The feasibility probe uses the same target count and the cheapest candidates, while keeping activity cost a soft quality target rather than rejecting an otherwise viable trip.
+- Once a completed plan has slack above `ACTIVITY_SLACK_THRESHOLD_MINOR` (default 5000 minor units), the graph runs one bounded ID-only activity enrichment node. It rechecks the full trip total with deterministic budget math, preserves the previous selection on overrun, and returns through the deferred budget barrier. It is not a revision and never changes `revision_count`; degraded and over-budget plans skip it.
+- Mock activity records carry explicit areas; curated city catalogs cover each requested interest category with multiple candidates and free options. The activity worker emits a warning event when no selected category matches a requested interest.
+- CLI runs display configured model IDs and total LLM calls.
 
 ### Milestone 2 Implementation Notes
 - **Fan-in barrier (`defer=True`)**: `budget_check` uses LangGraph 1.3 `defer=True` rather than a static multi-source list edge so it executes once per round both after the 3-way `manager_plan` fan-out and after 1- or 2-worker targeted `Send` re-runs from `manager_revise`.

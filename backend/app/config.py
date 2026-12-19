@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=3, ge=0, le=6)
     llm_max_calls_per_run: int = Field(default=24, ge=1)
     llm_max_tokens_per_run: int = Field(default=120_000, ge=1000)
+    activity_slack_threshold_minor: int = Field(default=5000, ge=0)
 
     supabase_url: str = ""
     supabase_anon_key: str = ""

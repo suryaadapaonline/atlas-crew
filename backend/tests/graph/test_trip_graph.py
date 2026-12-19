@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.graph.builder import build_trip_graph
+from app.llm.client import ActivitySelection, DayActivitySelection
 from app.llm.errors import LLMRateLimitError
 from app.llm.fake import FakeLLM
 from app.providers.mock.adapters import (
@@ -139,7 +140,8 @@ def test_happy_path_within_budget_zero_revisions() -> None:
     assert len(plan.day_plans) == req.days
     assert llm.flight_calls == 1
     assert llm.stay_calls == 1
-    assert llm.activity_calls == 1
+    # Initial curation plus one bounded remaining-slack pass.
+    assert llm.activity_calls == 2
 
 
 def test_over_budget_triggers_negotiation_and_converges() -> None:
@@ -205,6 +207,7 @@ def test_cap_reached_returns_over_budget_with_exact_gap_at_revision_3() -> None:
     expected_gap = plan.budget_report.total_minor - req.budget_minor
     assert plan.budget_report.overrun_minor == expected_gap
     assert expected_gap > 0
+    assert result["slack_pass_done"] is False
 
 
 def test_targeted_rerun_one_worker_and_budget_check_once_per_round() -> None:
@@ -222,11 +225,11 @@ def test_targeted_rerun_one_worker_and_budget_check_once_per_round() -> None:
     assert plan.revision_count == 1
     assert plan.revision_history[0].targeted_categories == ["stay"]
     assert llm.flight_calls == 1
-    assert llm.activity_calls == 1
+    assert llm.activity_calls == 2
     assert llm.stay_calls == 2
 
     budget_checks = [ev for ev in result["events"] if ev.event_type == "budget_checked"]
-    assert len(budget_checks) == 2
+    assert len(budget_checks) == 3  # initial round, revision round, slack verification
 
 
 def test_targeted_rerun_two_workers_and_budget_check_once_per_round() -> None:
@@ -245,10 +248,10 @@ def test_targeted_rerun_two_workers_and_budget_check_once_per_round() -> None:
     assert set(plan.revision_history[0].targeted_categories) == {"stay", "activities"}
     assert llm.flight_calls == 1
     assert llm.stay_calls == 2
-    assert llm.activity_calls == 2
+    assert llm.activity_calls == 3
 
     budget_checks = [ev for ev in result["events"] if ev.event_type == "budget_checked"]
-    assert len(budget_checks) == 2
+    assert len(budget_checks) == 3  # initial round, revision round, slack verification
 
 
 def test_hallucinated_candidate_id_is_rejected() -> None:
@@ -387,4 +390,115 @@ def test_daily_quota_failure_skips_worker_retry_and_degrades_with_model_message(
     assert any(
         "daily quota exhausted for model model-X" in warning
         for warning in result["final_plan"].warnings
+    )
+
+
+def test_slack_pass_is_bounded_and_keeps_plan_within_budget() -> None:
+    req = _make_request(budget_inr=90000)
+    llm = CountingLLM()
+    graph = build_trip_graph(
+        providers=_mock_providers(),
+        llm=llm,
+        activity_slack_threshold_minor=0,
+        clock=_clock,
+    )
+
+    result = graph.invoke(_initial_state(req, trip_id="slack-pass"))
+    plan = result["final_plan"]
+
+    assert plan.status == "completed"
+    assert plan.revision_count == 0
+    assert plan.budget_report.within_budget
+    assert plan.budget_report.total_minor <= req.budget_minor
+    assert llm.activity_calls == 2
+    assert sum(event.event_type == "agent_started" and event.agent == "budget"
+               for event in result["events"]) == 1
+    assert any(
+        event.event_type == "agent_completed" and event.agent == "budget"
+        for event in result["events"]
+    )
+
+
+def test_slack_pass_skips_degraded_plan() -> None:
+    llm = DailyQuotaLLM()
+    graph = build_trip_graph(
+        providers=_mock_providers(), llm=llm,
+        activity_slack_threshold_minor=0, clock=_clock
+    )
+    req = _make_request(budget_inr=90000)
+
+    result = graph.invoke(_initial_state(req, trip_id="degraded-no-slack"))
+
+    assert result["final_plan"].status == "degraded"
+    assert llm.flight_attempts == 1
+    assert result["slack_pass_done"] is False
+
+
+def test_slack_pass_reverts_selection_that_would_exceed_trip_budget() -> None:
+    class ExpensivePlaces(MockPlacesProvider):
+        def search_activities(self, request):
+            return [
+                ActivityCandidate(
+                    id=f"expensive-{idx}", name=f"Expensive {idx}", category="culture",
+                    neighborhood="Central", lat=15.5, lon=73.8, duration_minutes=60,
+                    price_minor=100_000_000, currency="INR", tier="premium", description="",
+                )
+                for idx in range(8)
+            ]
+
+    class SelectDuringSlack(CountingLLM):
+        def curate_activities(self, request, candidates, ceiling_minor, avoid_ids=None):
+            self.activity_calls += 1
+            if self.activity_calls == 1:
+                return ActivitySelection(day_plans=[], rationale="No initial activities.")
+            return ActivitySelection(
+                day_plans=[DayActivitySelection(day_index=1, candidate_ids=[candidates[0].id])],
+                rationale="Deliberately over budget.",
+                )
+
+    req = _make_request(budget_inr=90000)
+    llm = SelectDuringSlack()
+    providers = ProviderBundle(
+        flights=MockFlightProvider(), stays=MockStayProvider(), places=ExpensivePlaces()
+    )
+    result = build_trip_graph(
+        providers=providers, llm=llm, activity_slack_threshold_minor=0, clock=_clock
+    ).invoke(_initial_state(req, trip_id="slack-rollback"))
+
+    plan = result["final_plan"]
+    assert plan is not None
+    assert plan.budget_report is not None
+    assert plan.budget_report.total_minor <= req.budget_minor
+    assert plan.budget_report.activities_minor == 0
+    assert any("kept the prior plan" in warning for warning in plan.warnings)
+
+
+def test_unaffordable_activity_minimum_keeps_plan_and_adds_warning() -> None:
+    class PaidPlaces(MockPlacesProvider):
+        def search_activities(self, request):
+            return [
+                ActivityCandidate(
+                    id=f"paid-{idx}", name=f"Paid activity {idx}", category="culture",
+                    neighborhood="Central", lat=15.5, lon=73.8, duration_minutes=90,
+                    price_minor=500000, currency="INR", tier="mid", description="Paid",
+                )
+                for idx in range(8)
+            ]
+
+    providers = ProviderBundle(
+        flights=MockFlightProvider(), stays=MockStayProvider(), places=PaidPlaces()
+    )
+    req = _make_request(budget_inr=29000)
+    result = build_trip_graph(
+        providers=providers, llm=FakeLLM(), activity_slack_threshold_minor=10**12,
+        clock=_clock,
+    ).invoke(_initial_state(req, trip_id="minimum-warning"))
+
+    plan = result["final_plan"]
+    assert plan is not None
+    assert plan.status in {"completed", "over_budget"}
+    assert any("Activity minimum not met" in warning for warning in plan.warnings)
+    assert any(
+        event.event_type == "warning" and "Activity minimum not met" in event.message
+        for event in result["events"]
     )

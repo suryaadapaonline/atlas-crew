@@ -104,6 +104,14 @@ def _print_final_plan(plan: FinalPlan) -> None:
             print(f"  * {suggestion}")
 
 
+def _print_llm_usage(settings, llm: GeminiClient | FakeLLM) -> None:
+    if isinstance(llm, GeminiClient):
+        calls = llm.get_call_count()
+    else:
+        calls = len(llm.get_metrics())
+    print(f"Total LLM calls: {calls}")
+
+
 def run_trip_cli(args: argparse.Namespace) -> int:
     """Execute the multi-agent graph and stream live events to stdout."""
     base_settings = get_settings()
@@ -120,6 +128,7 @@ def run_trip_cli(args: argparse.Namespace) -> int:
         providers=providers,
         llm=llm,
         max_revisions=settings.max_revisions,
+        activity_slack_threshold_minor=settings.activity_slack_threshold_minor,
         clock=clock,
     )
 
@@ -157,6 +166,13 @@ def run_trip_cli(args: argparse.Namespace) -> int:
     }
 
     print(f"Streaming Atlas Crew graph for trip {trip_id}...\n")
+    if isinstance(llm, GeminiClient):
+        print(
+            f"LLM models: fast={settings.llm_fast_model}, "
+            f"manager={settings.llm_manager_model}"
+        )
+    else:
+        print("LLM model: fake-llm")
     final_plan: FinalPlan | None = None
     for update in graph.stream(initial_state, stream_mode="updates"):
         for node_name, node_output in update.items():
@@ -173,9 +189,11 @@ def run_trip_cli(args: argparse.Namespace) -> int:
 
     if final_plan is None:
         print("Error: Graph finished without producing a FinalPlan.", file=sys.stderr)
+        _print_llm_usage(settings, llm)
         return 1
 
     _print_final_plan(final_plan)
+    _print_llm_usage(settings, llm)
     return 0
 
 
@@ -187,6 +205,7 @@ def export_diagram_cli(args: argparse.Namespace) -> int:
         providers=providers,
         llm=FakeLLM(),
         max_revisions=settings.max_revisions,
+        activity_slack_threshold_minor=settings.activity_slack_threshold_minor,
     )
     mermaid = graph.get_graph().draw_mermaid()
     out_path = Path(args.output) if args.output else _default_diagram_path()

@@ -1,5 +1,6 @@
 """Pure deterministic budget feasibility, allocation, auditing, and revision guards."""
 
+from app.schemas.candidates import ActivityCandidate
 from app.schemas.plan import (
     BudgetReport,
     CategoryAllocation,
@@ -9,12 +10,22 @@ from app.schemas.plan import (
     RevisionInstruction,
 )
 from app.schemas.trip_request import CurrencyCode, PriorityCategory, TripRequest
+from app.services.itinerary_sequencer import minimum_activity_counts
 from app.services.money import convert_minor, format_money, major_to_minor
 
 # Baseline per-person per-day local transit + modest meal reserve in USD minor units ($18/day).
 BASE_DAILY_LIVING_USD_MINOR = 1800
 
 DEFAULT_ESCALATION_ORDER: tuple[CategoryName, ...] = ("activities", "stay", "flights")
+
+
+def minimum_activity_floor_minor(
+    request: TripRequest,
+    candidates: list[ActivityCandidate],
+) -> int:
+    """Return the least cost of satisfying best-effort daily activity counts."""
+    required = sum(minimum_activity_counts(request, candidates).values())
+    return sum(candidate.price_minor for candidate in sorted(candidates, key=lambda c: c.price_minor)[:required])
 
 
 def compute_daily_living_floor(days: int, travelers: int, currency: CurrencyCode) -> int:
@@ -36,14 +47,21 @@ def evaluate_feasibility(
         if daily_living_floor_minor is not None
         else compute_daily_living_floor(request.days, request.travelers, request.currency)
     )
-    floor_cost = min_flight_minor + min_stay_minor + min_activity_minor + living_floor
+    # Activity counts are a quality target, not a reason to reject an otherwise
+    # viable trip. Keep their floor for allocation while feasibility checks the
+    # essential flight, stay, and living costs.
+    floor_cost = min_flight_minor + min_stay_minor + living_floor
+    activity_target_floor = floor_cost + min_activity_minor
     shortfall = max(0, floor_cost - request.budget_minor)
     feasible = shortfall == 0
 
     tight_budget = False
     if feasible and request.budget_minor > 0:
         headroom = request.budget_minor - floor_cost
-        tight_budget = headroom <= (request.budget_minor * 12) // 100
+        tight_budget = (
+            headroom <= (request.budget_minor * 12) // 100
+            or activity_target_floor > request.budget_minor
+        )
 
     suggestions: list[str] = []
     if not feasible:
@@ -70,6 +88,10 @@ def evaluate_feasibility(
         suggestions.append(
             "Budget is close to the minimum floor; agents will prioritize low-cost and free options."
         )
+        if activity_target_floor > request.budget_minor:
+            suggestions.append(
+                "The budget may not cover the requested daily activity minimum; the plan will include fewer activities and a warning if needed."
+            )
 
     return FeasibilityResult(
         feasible=feasible,
@@ -133,10 +155,11 @@ def compute_initial_allocation(
     }
     floor_sum = sum(floors.values())
     if spendable <= floor_sum:
+        activity_ceiling = max(0, spendable - floors["flights"] - floors["stay"])
         return CategoryAllocation(
             flights_minor=floors["flights"],
             stay_minor=floors["stay"],
-            activities_minor=floors["activities"],
+            activities_minor=min(floors["activities"], activity_ceiling),
             daily_living_floor_minor=living_floor,
         )
 

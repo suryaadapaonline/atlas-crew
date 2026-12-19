@@ -10,6 +10,7 @@ from app.providers.mock.adapters import (
     MockPlacesProvider,
     MockStayProvider,
 )
+from app.schemas.candidates import ActivityCandidate
 from app.schemas.trip_request import TripPreferences, TripRequest
 from app.services.itinerary_sequencer import sequence_itinerary
 
@@ -47,6 +48,58 @@ def test_sequence_itinerary_clips_arrival_and_departure_days() -> None:
     # Final day items must finish before return_at - 150m buffer (11:00).
     for item in day_plans[-1].items:
         assert item.end_time <= "11:00"
+
+
+def test_sequence_itinerary_meets_minimums_on_full_and_partial_days() -> None:
+    start = date.today() + timedelta(days=10)
+    req = TripRequest(
+        origin="Mumbai", destination="Goa", start_date=start,
+        end_date=start + timedelta(days=3), travelers=1,
+        budget_minor=4000000, currency="INR",
+        preferences=TripPreferences(pace="balanced"),
+    )
+    candidates = [
+        ActivityCandidate(
+            id=f"free-{idx}", name=f"Free activity {idx}", category="sightseeing",
+            description="Free", neighborhood="Central", lat=15.5, lon=73.8,
+            price_minor=0, duration_minutes=60, best_time_of_day="any",
+            currency="INR", tier="budget",
+        )
+        for idx in range(8)
+    ]
+
+    plans = sequence_itinerary(req, candidates, None, None)
+
+    counts = [len(day.items) for day in plans]
+    assert counts[0] >= 1
+    assert counts[1:3] == [2, 2]
+    assert counts[-1] >= 1
+
+
+def test_partial_day_minimum_can_be_zero_when_flight_window_has_no_fit() -> None:
+    start = date.today() + timedelta(days=10)
+    req = TripRequest(
+        origin="Mumbai", destination="Goa", start_date=start,
+        end_date=start + timedelta(days=1), travelers=1,
+        budget_minor=4000000, currency="INR",
+        preferences=TripPreferences(pace="balanced"),
+    )
+    candidate = ActivityCandidate(
+        id="long", name="Long activity", category="sightseeing", description="",
+        neighborhood="Central", lat=15.5, lon=73.8, price_minor=0,
+        duration_minutes=120, best_time_of_day="morning", currency="INR", tier="budget",
+    )
+    flight = MockFlightProvider().search_flights(req)[0].model_copy(
+        update={
+            "depart_at": datetime.combine(start, time(18, 0), tzinfo=UTC),
+            "duration_minutes": 120,
+            "return_at": datetime.combine(req.end_date, time(20, 0), tzinfo=UTC),
+        }
+    )
+
+    plans = sequence_itinerary(req, [candidate], None, flight)
+
+    assert [len(day.items) for day in plans] == [0, 1]
 
 
 def test_health_endpoint() -> None:

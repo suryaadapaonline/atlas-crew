@@ -50,6 +50,7 @@ def make_validate_input_node(
             "status": "running",
             "revision_count": 0,
             "pending_instructions": [],
+            "slack_pass_done": False,
             "events": [event],
         }
 

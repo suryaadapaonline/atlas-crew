@@ -51,4 +51,6 @@ class TripState(TypedDict, total=False):
     retry_counts: dict[str, int]
     pending_retries: list[CategoryName]
     retry_succeeded: Annotated[list[CategoryName], operator.add]
+    slack_pass_done: bool
+    slack_pass_warning: str | None
     final_plan: FinalPlan | None

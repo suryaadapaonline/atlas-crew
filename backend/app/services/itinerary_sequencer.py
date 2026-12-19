@@ -43,11 +43,55 @@ def _slot_for_candidate(candidate: ActivityCandidate, index_in_day: int) -> str:
     return slots[min(index_in_day, len(slots) - 1)]
 
 
+def minimum_activity_counts(
+    request: TripRequest,
+    candidates: list[ActivityCandidate] | None = None,
+    selected_flight: FlightCandidate | None = None,
+) -> dict[int, int]:
+    """Return best-effort minimum activity counts, allowing tight flight windows."""
+    if request.days == 1:
+        required = {1: 1}
+    else:
+        required = {day: 2 for day in range(2, request.days)}
+        required[1] = 1
+        required[request.days] = 1
+
+    if selected_flight is None or not candidates:
+        return required
+
+    day1_start = 9 * 60
+    if (arrival := selected_flight.depart_at + timedelta(
+        minutes=selected_flight.duration_minutes + 60
+    )).date() == request.start_date:
+        day1_start = max(day1_start, arrival.hour * 60 + arrival.minute)
+
+    last_day_end = 21 * 60
+    if (cutoff := selected_flight.return_at - timedelta(minutes=150)).date() == request.end_date:
+        last_day_end = max(8 * 60, cutoff.hour * 60 + cutoff.minute)
+
+    def any_candidate_fits(day_index: int) -> bool:
+        start_cursor = day1_start if day_index == 1 else 9 * 60
+        end_limit = last_day_end if day_index == request.days else 22 * 60 + 30
+        for candidate in candidates:
+            slot = _slot_for_candidate(candidate, 0)
+            start = max(start_cursor, SLOT_DEFAULT_START_MINUTES[slot])
+            if start + candidate.duration_minutes <= end_limit:
+                return True
+        return False
+
+    if required.get(1) and not any_candidate_fits(1):
+        required[1] = 0
+    if request.days > 1 and required.get(request.days) and not any_candidate_fits(request.days):
+        required[request.days] = 0
+    return required
+
+
 def sequence_itinerary(
     request: TripRequest,
     selected_activities: list[ActivityCandidate],
     selected_stay: StayCandidate | None,
     selected_flight: FlightCandidate | None,
+    available_activities: list[ActivityCandidate] | None = None,
 ) -> list[DayPlan]:
     """
     Re-sequence chosen activities across trip days around stay coordinates and flight times.
@@ -77,25 +121,39 @@ def sequence_itinerary(
             last_day_cutoff_min = max(8 * 60, cutoff_dt.hour * 60 + cutoff_dt.minute)
 
     remaining = list(selected_activities)
-    day_plans: list[DayPlan] = []
+    day_candidates_by_index: dict[int, list[ActivityCandidate]] = {
+        day_index: [] for day_index in range(1, request.days + 1)
+    }
 
-    for day_idx in range(1, request.days + 1):
-        current_date = request.start_date + timedelta(days=day_idx - 1)
+    def allowed_count(day_idx: int) -> int:
         is_first = day_idx == 1
         is_last = day_idx == request.days
-
-        allowed_cap = max_per_day
+        cap = max_per_day
         if is_first and day1_earliest_min >= 13 * 60:
-            allowed_cap = max(1, max_per_day - 1)
+            cap = max(1, max_per_day - 1)
         if is_last and last_day_cutoff_min <= 14 * 60:
-            allowed_cap = max(1, max_per_day - 1)
+            cap = max(1, max_per_day - 1)
+        return cap
 
-        day_candidates: list[ActivityCandidate] = []
-        cur_lat, cur_lon = anchor_lat, anchor_lon
+    required_counts = minimum_activity_counts(
+        request,
+        available_activities if available_activities is not None else selected_activities,
+        selected_flight,
+    )
+
+    def fill_day(day_idx: int, target_count: int) -> None:
+        chosen = day_candidates_by_index[day_idx]
+        is_first = day_idx == 1
+        is_last = day_idx == request.days
         cursor_min = day1_earliest_min if is_first else 9 * 60
+        for idx, existing in enumerate(chosen):
+            slot = _slot_for_candidate(existing, idx)
+            cursor_min = max(cursor_min, SLOT_DEFAULT_START_MINUTES[slot])
+            cursor_min += existing.duration_minutes + 30
 
-        while remaining and len(day_candidates) < allowed_cap:
-            # Prefer geographically closest remaining candidate that fits the time window.
+        while remaining and len(chosen) < target_count:
+            cur_lat = chosen[-1].lat if chosen else anchor_lat
+            cur_lon = chosen[-1].lon if chosen else anchor_lon
             ordered = sorted(
                 remaining,
                 key=lambda c: haversine_km(cur_lat, cur_lon, c.lat, c.lon)
@@ -103,26 +161,38 @@ def sequence_itinerary(
                 else 0.0,
             )
             picked: ActivityCandidate | None = None
-            for cand in ordered:
-                slot = _slot_for_candidate(cand, len(day_candidates))
+            for candidate in ordered:
+                slot = _slot_for_candidate(candidate, len(chosen))
                 proposed_start = max(cursor_min, SLOT_DEFAULT_START_MINUTES[slot])
-                proposed_end = proposed_start + cand.duration_minutes
+                proposed_end = proposed_start + candidate.duration_minutes
                 if is_last and proposed_end > last_day_cutoff_min:
                     continue
                 if proposed_end > 22 * 60 + 30:
                     continue
-                picked = cand
+                picked = candidate
                 break
-
             if picked is None:
                 break
-
             remaining.remove(picked)
-            day_candidates.append(picked)
-            cur_lat, cur_lon = picked.lat, picked.lon
-            slot = _slot_for_candidate(picked, len(day_candidates) - 1)
-            start_min = max(cursor_min, SLOT_DEFAULT_START_MINUTES[slot])
-            cursor_min = start_min + picked.duration_minutes + 30
+            chosen.append(picked)
+            slot = _slot_for_candidate(picked, len(chosen) - 1)
+            cursor_min = max(cursor_min, SLOT_DEFAULT_START_MINUTES[slot])
+            cursor_min += picked.duration_minutes + 30
+
+    # Reserve candidates for every day's minimum before filling extra slots.
+    for day_idx in range(1, request.days + 1):
+        fill_day(day_idx, min(required_counts.get(day_idx, 0), allowed_count(day_idx)))
+    for day_idx in range(1, request.days + 1):
+        fill_day(day_idx, allowed_count(day_idx))
+
+    day_plans: list[DayPlan] = []
+
+    for day_idx in range(1, request.days + 1):
+        current_date = request.start_date + timedelta(days=day_idx - 1)
+        is_first = day_idx == 1
+        is_last = day_idx == request.days
+
+        day_candidates = day_candidates_by_index[day_idx]
 
         # Build scheduled ActivityItem entries in chronological order.
         items: list[ActivityItem] = []

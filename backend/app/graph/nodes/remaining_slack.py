@@ -1,0 +1,182 @@
+"""One bounded activity pass that spends only verified remaining trip slack."""
+
+from collections.abc import Callable
+
+from app.graph.nodes.events_helper import make_event
+from app.graph.state import TripState
+from app.llm.client import LLMClient
+from app.llm.errors import LLMError
+from app.schemas.plan import ActivityResult
+from app.services.budget_math import compute_budget_report
+from app.services.itinerary_sequencer import sequence_itinerary
+from app.services.money import format_money
+
+
+def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
+    """Build a node that attempts one candidate-ID-only activity enrichment pass."""
+
+    def use_remaining_slack(state: TripState) -> dict:
+        request = state["request"]
+        allocation = state["allocation"]
+        report = state.get("budget_report")
+        current = state.get("activity_result")
+        assert request is not None and allocation is not None and report is not None
+
+        started = make_event(
+            state,
+            agent="budget",
+            event_type="agent_started",
+            message=(
+                "Checking for additional activities within remaining slack "
+                f"{format_money(report.remaining_minor, request.currency)}."
+            ),
+            payload={"remaining_minor": report.remaining_minor},
+        )
+        if current is None or not current.candidates or report.remaining_minor <= 0:
+            return {
+                "slack_pass_done": True,
+                "events": [started],
+            }
+
+        existing_ids = [item.candidate_id for day in current.day_plans for item in day.items]
+        remaining_candidates = [
+            candidate for candidate in current.candidates if candidate.id not in set(existing_ids)
+        ]
+        if not remaining_candidates:
+            return {
+                "slack_pass_done": True,
+                "events": [
+                    started,
+                    make_event(
+                        state,
+                        agent="budget",
+                        event_type="agent_completed",
+                        offset=1,
+                        message="No unselected activities remain for the slack pass.",
+                    ),
+                ],
+            }
+
+        try:
+            selection = llm.curate_activities(
+                request,
+                remaining_candidates,
+                ceiling_minor=report.remaining_minor,
+                avoid_ids=existing_ids,
+            )
+        except LLMError as exc:
+            warning = f"Remaining-slack activity pass skipped: {exc}."
+            return {
+                "slack_pass_done": True,
+                "slack_pass_warning": warning,
+                "events": [
+                    started,
+                    make_event(
+                        state,
+                        agent="budget",
+                        event_type="warning",
+                        offset=1,
+                        message=warning,
+                        payload={"code": exc.code},
+                    ),
+                ],
+            }
+
+        by_id = {candidate.id: candidate for candidate in remaining_candidates}
+        added_ids = selection.selected_ids
+        if len(added_ids) != len(set(added_ids)) or any(cid not in by_id for cid in added_ids):
+            warning = "Remaining-slack activity pass returned invalid candidate IDs; kept the prior plan."
+            return {
+                "slack_pass_done": True,
+                "slack_pass_warning": warning,
+                "events": [
+                    started,
+                    make_event(
+                        state,
+                        agent="budget",
+                        event_type="warning",
+                        offset=1,
+                        message=warning,
+                    ),
+                ],
+            }
+
+        existing_by_id = {candidate.id: candidate for candidate in current.candidates}
+        all_selected_ids = existing_ids + added_ids
+        selected = [existing_by_id[cid] for cid in all_selected_ids]
+        new_activity_total = sum(candidate.price_minor for candidate in selected)
+        flight_result = state.get("flight_result")
+        stay_result = state.get("stay_result")
+        verified_report = compute_budget_report(
+            request,
+            allocation,
+            flights_minor=flight_result.selected_cost_minor if flight_result else 0,
+            stay_minor=stay_result.selected_cost_minor if stay_result else 0,
+            activities_minor=new_activity_total,
+            daily_living_minor=report.daily_living_minor,
+        )
+        if not verified_report.within_budget:
+            warning = "Remaining-slack activity pass exceeded the trip budget; kept the prior plan."
+            return {
+                "slack_pass_done": True,
+                "slack_pass_warning": warning,
+                "events": [
+                    started,
+                    make_event(
+                        state,
+                        agent="budget",
+                        event_type="warning",
+                        offset=1,
+                        message=warning,
+                        payload={"reverted": True},
+                    ),
+                ],
+            }
+
+        flight = next(
+            (candidate for candidate in flight_result.candidates if candidate.id == flight_result.selected_id),
+            None,
+        ) if flight_result else None
+        stay = next(
+            (candidate for candidate in stay_result.candidates if candidate.id == stay_result.selected_id),
+            None,
+        ) if stay_result else None
+        day_plans = sequence_itinerary(
+            request,
+            selected,
+            stay,
+            flight,
+            available_activities=current.candidates,
+        )
+        updated = ActivityResult(
+            candidates=current.candidates,
+            day_plans=day_plans,
+            total_cost_minor=new_activity_total,
+            status="ok",
+            rationale=(
+                f"{current.rationale} Added {len(added_ids)} activities from remaining slack."
+            ),
+        )
+        event = make_event(
+            state,
+            agent="budget",
+            event_type="agent_completed",
+            offset=1,
+            message=(
+                f"Remaining-slack pass added {len(added_ids)} activities; "
+                f"new activity total is {format_money(new_activity_total, request.currency)}."
+            ),
+            payload={
+                "added_ids": added_ids,
+                "activities_minor": new_activity_total,
+                "total_minor": verified_report.total_minor,
+                "remaining_minor": verified_report.remaining_minor,
+            },
+        )
+        return {
+            "activity_result": updated,
+            "slack_pass_done": True,
+            "events": [started, event],
+        }
+
+    return use_remaining_slack
