@@ -37,6 +37,13 @@ class LLMRateLimitError(LLMError):
         super().__init__("llm_rate_limit", message, retryable=retryable)
 
 
+class LLMRequestRejectedError(LLMError):
+    """Raised when the provider rejects a request with a permanent client error."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("llm_request_rejected", message, retryable=False)
+
+
 class LLMTransientError(LLMError):
     """Raised on transient 5xx / network errors after backoff retries."""
 

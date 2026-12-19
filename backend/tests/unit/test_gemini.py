@@ -10,6 +10,7 @@ from app.config import Settings
 from app.llm.errors import (
     LLMBudgetExceededError,
     LLMRateLimitError,
+    LLMRequestRejectedError,
     LLMTimeoutError,
     LLMValidationError,
 )
@@ -250,6 +251,46 @@ def test_daily_quota_error_is_not_retried():
     assert delays == []
     assert exc_info.value.retryable is False
     assert str(exc_info.value) == "daily quota exhausted for model gemini-3.8-flash"
+
+
+def test_unknown_model_is_permanent_and_suggests_environment_settings():
+    delays = []
+    client = GeminiClient(
+        _settings(llm_max_retries=3),
+        sdk_client=MockSDK([
+            ClientError(404, {"error": {"message": "model not found"}}),
+        ]),
+        sleeper=delays.append,
+        jitter=lambda low, high: 0.5,
+    )
+
+    with pytest.raises(LLMRequestRejectedError) as exc_info:
+        client.propose_allocation_weights(_request(), _feasibility())
+
+    assert exc_info.value.retryable is False
+    assert str(exc_info.value) == (
+        "model gemini-3.8-flash not found, check LLM_FAST_MODEL or "
+        "LLM_MANAGER_MODEL in .env"
+    )
+    assert delays == []
+    assert client.get_call_count() == 1
+
+
+def test_other_four_xx_client_errors_are_permanent():
+    client = GeminiClient(
+        _settings(llm_max_retries=3),
+        sdk_client=MockSDK([
+            ClientError(400, {"error": {"message": "invalid request"}}),
+        ]),
+        sleeper=lambda delay: pytest.fail("4xx client errors must not be retried"),
+    )
+
+    with pytest.raises(LLMRequestRejectedError) as exc_info:
+        client.propose_allocation_weights(_request(), _feasibility())
+
+    assert exc_info.value.retryable is False
+    assert "HTTP 400" in str(exc_info.value)
+    assert client.get_call_count() == 1
 
 
 def test_backoff_attempt_counts_toward_call_cap():

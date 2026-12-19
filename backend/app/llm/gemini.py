@@ -24,6 +24,7 @@ from app.llm.client import (
 from app.llm.errors import (
     LLMBudgetExceededError,
     LLMRateLimitError,
+    LLMRequestRejectedError,
     LLMTimeoutError,
     LLMTransientError,
     LLMValidationError,
@@ -178,6 +179,15 @@ class GeminiClient:
                 if code in (503, 504) and attempt < self.settings.llm_max_retries:
                     self._backoff(attempt)
                     continue
+                if isinstance(code, int) and 400 <= code < 500:
+                    if code == 404:
+                        message = (
+                            f"model {model} not found, check LLM_FAST_MODEL or "
+                            "LLM_MANAGER_MODEL in .env"
+                        )
+                    else:
+                        message = f"Gemini rejected request for model {model} (HTTP {code}): {exc}"
+                    raise LLMRequestRejectedError(message) from exc
                 raise LLMTransientError(str(exc)) from exc
             except (httpx.TimeoutException, TimeoutError) as exc:
                 if attempt < self.settings.llm_max_retries:
