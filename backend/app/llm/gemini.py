@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+import httpx
 from google import genai
 from google.genai import types
 from google.genai.errors import ClientError, ServerError
@@ -115,16 +116,33 @@ class GeminiClient:
             )
         )
 
-    def _generate(
+    def generate_structured_output(
         self,
         *,
         model: str,
         prompt_version: str,
+        user_prompt: str,
+        schema: type[T],
+        system_instruction: str = "",
+    ) -> T:
+        """Generate a structured response through the shared retry and cap path."""
+        return self._generate(
+            model=model,
+            prompt_version=prompt_version,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            schema=schema,
+        )
+
+    def _generate_response(
+        self,
+        *,
+        model: str,
         system_instruction: str,
         user_prompt: str,
         schema: type[T],
-        repair_feedback: str | None = None,
-    ) -> T:
+    ) -> tuple[Any, int]:
+        """Make a counted API call with bounded retries for transient failures."""
         for attempt in range(self.settings.llm_max_retries + 1):
             self._reserve_api_call()
             started = time.perf_counter()
@@ -136,14 +154,16 @@ class GeminiClient:
                         system_instruction=system_instruction,
                         response_mime_type="application/json",
                         response_schema=schema,
-                        http_options=types.HttpOptions(timeout=int(self.settings.llm_timeout_seconds * 1000)),
+                        http_options=types.HttpOptions(
+                            timeout=int(self.settings.llm_timeout_seconds * 1000)
+                        ),
                     ),
                 )
-            except TimeoutError as exc:
+            except ServerError as exc:
                 if attempt < self.settings.llm_max_retries:
                     self._backoff(attempt)
                     continue
-                raise LLMTimeoutError(str(exc)) from exc
+                raise LLMTransientError(str(exc)) from exc
             except ClientError as exc:
                 code = getattr(exc, "code", None)
                 if code == 429:
@@ -155,41 +175,53 @@ class GeminiClient:
                         self._backoff(attempt)
                         continue
                     raise LLMRateLimitError(str(exc)) from exc
-                raise LLMTransientError(str(exc)) from exc
-            except ServerError as exc:
-                if attempt < self.settings.llm_max_retries:
+                if code in (503, 504) and attempt < self.settings.llm_max_retries:
                     self._backoff(attempt)
                     continue
                 raise LLMTransientError(str(exc)) from exc
+            except (httpx.TimeoutException, TimeoutError) as exc:
+                if attempt < self.settings.llm_max_retries:
+                    self._backoff(attempt)
+                    continue
+                raise LLMTimeoutError(str(exc) or type(exc).__name__) from exc
             except Exception as exc:
-                message = str(exc).lower()
-                if "timeout" in message or "timed out" in message:
-                    if attempt < self.settings.llm_max_retries:
-                        self._backoff(attempt)
-                        continue
-                    raise LLMTimeoutError(str(exc)) from exc
                 raise LLMTransientError(str(exc)) from exc
 
             latency_ms = max(0, int((time.perf_counter() - started) * 1000))
-            self._record_metrics(response, model, prompt_version, latency_ms)
-            try:
-                parsed = self._parse_response(response, schema)
-            except (LLMValidationError, ValidationError) as exc:
-                if repair_feedback is not None:
-                    raise LLMValidationError(str(exc)) from exc
-                repaired = self._generate_with_repair(
-                    model=model,
-                    prompt_version=prompt_version,
-                    system_instruction=system_instruction,
-                    user_prompt=user_prompt,
-                    schema=schema,
-                    validation_error=exc,
-                )
-                return repaired
-
-            return parsed
+            return response, latency_ms
 
         raise LLMTransientError("Gemini request exhausted retry attempts.")
+
+    def _generate(
+        self,
+        *,
+        model: str,
+        prompt_version: str,
+        system_instruction: str,
+        user_prompt: str,
+        schema: type[T],
+        repair_feedback: str | None = None,
+    ) -> T:
+        response, latency_ms = self._generate_response(
+            model=model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            schema=schema,
+        )
+        self._record_metrics(response, model, prompt_version, latency_ms)
+        try:
+            return self._parse_response(response, schema)
+        except (LLMValidationError, ValidationError) as exc:
+            if repair_feedback is not None:
+                raise LLMValidationError(str(exc)) from exc
+            return self._generate_with_repair(
+                model=model,
+                prompt_version=prompt_version,
+                system_instruction=system_instruction,
+                user_prompt=user_prompt,
+                schema=schema,
+                validation_error=exc,
+            )
 
     def _generate_with_repair(
         self,
@@ -205,58 +237,17 @@ class GeminiClient:
             f"{user_prompt}\n\nPREVIOUS RESPONSE VALIDATION FAILED: {validation_error}\n"
             "Return corrected JSON matching the Pydantic output schema exactly."
         )
-        return self._generate_raw_once(
+        response, latency_ms = self._generate_response(
             model=model,
-            prompt_version=prompt_version,
             system_instruction=system_instruction,
             user_prompt=repair_prompt,
             schema=schema,
         )
-
-    def _generate_raw_once(
-        self,
-        *,
-        model: str,
-        prompt_version: str,
-        system_instruction: str,
-        user_prompt: str,
-        schema: type[T],
-    ) -> T:
-        self._reserve_api_call()
-        started = time.perf_counter()
-        try:
-            response = self._client.models.generate_content(
-                model=model,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                    http_options=types.HttpOptions(timeout=int(self.settings.llm_timeout_seconds * 1000)),
-                ),
-            )
-        except TimeoutError as exc:
-            raise LLMTimeoutError(str(exc)) from exc
-        except ClientError as exc:
-            if getattr(exc, "code", None) == 429:
-                if self._is_daily_quota_error(exc):
-                    raise LLMRateLimitError(
-                        f"daily quota exhausted for model {model}", retryable=False
-                    ) from exc
-                raise LLMRateLimitError(str(exc)) from exc
-            raise LLMTransientError(str(exc)) from exc
-        except ServerError as exc:
-            raise LLMTransientError(str(exc)) from exc
-        except Exception as exc:
-            raise LLMTransientError(str(exc)) from exc
-
-        latency_ms = max(0, int((time.perf_counter() - started) * 1000))
         self._record_metrics(response, model, prompt_version, latency_ms)
         try:
-            parsed = self._parse_response(response, schema)
+            return self._parse_response(response, schema)
         except (LLMValidationError, ValidationError) as exc:
             raise LLMValidationError(str(exc)) from exc
-        return parsed
 
     def _backoff(self, attempt: int) -> None:
         base = min(8.0, 0.25 * (2**attempt))

@@ -17,9 +17,8 @@ from app.llm.client import (
     FlightSelection,
     StaySelection,
 )
+from app.llm.gemini import GeminiClient
 from app.schemas.plan import OptimizerAdvice
-from google import genai
-from google.genai import types
 
 
 def main() -> int:
@@ -31,13 +30,14 @@ def main() -> int:
     )
     args = parser.parse_args()
     settings = get_settings()
+    print(f"Model: {settings.llm_fast_model}")
     key = settings.gemini_api_key.get_secret_value()
     if not key:
         print("FAIL: GEMINI_API_KEY is not set")
         print("Total LLM calls used: 0")
         return 1
 
-    client = genai.Client(api_key=key)
+    client = GeminiClient(settings)
     cases = [
         (
             "flight",
@@ -64,28 +64,20 @@ def main() -> int:
         cases = [case for case in cases if case[0] == args.only]
 
     failed = False
-    total_calls = 0
     for name, schema, instruction in cases:
         try:
-            total_calls += 1
-            response = client.models.generate_content(
+            parsed = client.generate_structured_output(
                 model=settings.llm_fast_model,
-                contents=instruction,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                    http_options=types.HttpOptions(
-                        timeout=int(settings.llm_timeout_seconds * 1000)
-                    ),
-                ),
+                prompt_version=f"schema_check.{name}.v1",
+                user_prompt=instruction,
+                schema=schema,
             )
-            parsed = schema.model_validate_json(response.text)
             print(f"PASS {name}: {parsed.model_dump_json()}")
         except Exception as exc:  # noqa: BLE001 - schema checker must report any SDK/API failure
             failed = True
             print(f"FAIL {name}: {type(exc).__name__}: {exc}")
 
-    print(f"Total LLM calls used: {total_calls}")
+    print(f"Total LLM calls used: {client.get_call_count()}")
     return 1 if failed else 0
 
 

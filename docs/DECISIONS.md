@@ -56,3 +56,7 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-014: Daily Quota Errors Do Not Trigger Worker Retries
 - **Decision:** Gemini daily-quota HTTP 429 errors become typed rate-limit errors with `retryable=False` and a clear message naming the exhausted model. Per-minute 429 errors retain bounded client backoff and may be retried once at the graph worker boundary.
 - **Rationale:** Daily quotas cannot recover within a graph run, so retrying wastes calls and delays degraded finalization. The smoke and schema-check scripts support selecting a single scenario or schema and report total LLM calls to make live quota use visible.
+
+## ADR-015: Shared Gemini Retry Path and Configurable Timeout
+- **Decision:** Live smoke and schema-check scripts use `GeminiClient`. All API attempts, including schema repair requests and their retries, use the same bounded exponential backoff with jitter and count against per-run call caps. Server errors and httpx/SDK timeout exception types are retried; daily-quota 429 errors remain non-retryable. The per-call timeout is configured by `LLM_TIMEOUT_SECONDS` and defaults to 60 seconds.
+- **Rationale:** Keeping live scripts on the application's client path makes retry behavior, call accounting, and timeout handling consistent and predictable when rationing API quota.

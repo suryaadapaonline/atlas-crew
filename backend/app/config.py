@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
     llm_fast_model: str = "gemini-3.8-flash"
     llm_manager_model: str = "gemini-3.8-flash"
-    llm_timeout_seconds: float = Field(default=25.0, gt=0.0)
+    llm_timeout_seconds: float = Field(default=60.0, gt=0.0)
     llm_max_retries: int = Field(default=3, ge=0, le=6)
     llm_max_calls_per_run: int = Field(default=24, ge=1)
     llm_max_tokens_per_run: int = Field(default=120_000, ge=1000)

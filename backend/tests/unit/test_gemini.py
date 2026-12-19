@@ -2,8 +2,9 @@
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
-from google.genai.errors import ClientError
+from google.genai.errors import ClientError, ServerError
 
 from app.config import Settings
 from app.llm.errors import (
@@ -81,6 +82,11 @@ def _settings(**overrides) -> Settings:
     return Settings(**values)
 
 
+def test_timeout_setting_defaults_to_60_seconds_and_accepts_override():
+    assert Settings(_env_file=None).llm_timeout_seconds == 60.0
+    assert Settings(_env_file=None, llm_timeout_seconds=12.0).llm_timeout_seconds == 12.0
+
+
 def test_valid_structured_response():
     sdk = MockSDK([_response('{"flights_pct":40,"stay_pct":35,"activities_pct":25,"rationale":"ok"}')])
     client = GeminiClient(_settings(), sdk_client=sdk)
@@ -128,6 +134,83 @@ def test_429_backoff_then_success():
 
     assert result.flights_pct == 40
     assert delays
+
+
+def test_empty_read_timeout_is_retried_by_type():
+    sdk = MockSDK([
+        httpx.ReadTimeout(""),
+        _response('{"flights_pct":40,"stay_pct":35,"activities_pct":25,"rationale":"ok"}'),
+    ])
+    delays = []
+    client = GeminiClient(
+        _settings(llm_max_retries=1),
+        sdk_client=sdk,
+        sleeper=delays.append,
+        jitter=lambda low, high: 0.5,
+    )
+
+    result = client.propose_allocation_weights(_request(), _feasibility())
+
+    assert result.flights_pct == 40
+    assert client.get_call_count() == 2
+    assert len(delays) == 1
+
+
+def test_504_then_success_is_retried():
+    sdk = MockSDK([
+        ServerError(504, {"error": {"message": "deadline exceeded"}}),
+        _response('{"flights_pct":40,"stay_pct":35,"activities_pct":25,"rationale":"ok"}'),
+    ])
+    delays = []
+    client = GeminiClient(
+        _settings(llm_max_retries=1),
+        sdk_client=sdk,
+        sleeper=delays.append,
+        jitter=lambda low, high: 0.5,
+    )
+
+    result = client.propose_allocation_weights(_request(), _feasibility())
+
+    assert result.flights_pct == 40
+    assert client.get_call_count() == 2
+    assert len(delays) == 1
+
+
+def test_schema_repair_call_retries_503_and_counts_each_attempt():
+    sdk = MockSDK([
+        _response("not-json"),
+        ServerError(503, {"error": {"message": "high demand"}}),
+        _response('{"flights_pct":40,"stay_pct":35,"activities_pct":25,"rationale":"repaired"}'),
+    ])
+    delays = []
+    client = GeminiClient(
+        _settings(llm_max_retries=1),
+        sdk_client=sdk,
+        sleeper=delays.append,
+        jitter=lambda low, high: 0.5,
+    )
+
+    result = client.propose_allocation_weights(_request(), _feasibility())
+
+    assert result.rationale == "repaired"
+    assert client.get_call_count() == 3
+    assert len(delays) == 1
+
+
+def test_retry_attempt_consumes_remaining_call_cap():
+    client = GeminiClient(
+        _settings(llm_max_retries=1, llm_max_calls_per_run=1),
+        sdk_client=MockSDK([
+            ServerError(503, {"error": {"message": "high demand"}}),
+        ]),
+        sleeper=lambda delay: None,
+        jitter=lambda low, high: 0.5,
+    )
+
+    with pytest.raises(LLMBudgetExceededError):
+        client.propose_allocation_weights(_request(), _feasibility())
+
+    assert client.get_call_count() == 1
 
 
 def test_timeout_raises_typed_error():

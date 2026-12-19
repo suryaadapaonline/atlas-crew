@@ -40,6 +40,7 @@ def main() -> int:
         settings = settings.model_copy(
             update={"llm_fast_model": args.model, "llm_manager_model": args.model}
         )
+    print(f"Model: {settings.llm_fast_model}")
     total_calls = 0
     if not settings.gemini_api_key.get_secret_value():
         print("FAIL: GEMINI_API_KEY is not set")
