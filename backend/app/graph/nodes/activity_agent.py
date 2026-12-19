@@ -272,6 +272,7 @@ def make_activity_agent_node(
 
         result = ActivityResult(
             candidates=candidates,
+            selected_ids=selected_ids,
             day_plans=day_plans,
             total_cost_minor=total_cost,
             exceeds_ceiling=exceeds,

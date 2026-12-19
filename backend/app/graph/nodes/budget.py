@@ -6,6 +6,7 @@ from app.graph.nodes.events_helper import make_event
 from app.graph.state import TripState
 from app.llm.client import LLMClient
 from app.services.budget_math import compute_budget_report
+from app.services.itinerary_sequencer import sequence_itinerary
 from app.services.money import format_money
 
 
@@ -21,7 +22,45 @@ def budget_check(state: TripState) -> dict:
 
     flights_minor = flight_res.selected_cost_minor if flight_res else 0
     stay_minor = stay_res.selected_cost_minor if stay_res else 0
-    activities_minor = activity_res.total_cost_minor if activity_res else 0
+    dropped_ids: list[str] = []
+    reconciled_activity = activity_res
+    if activity_res is not None:
+        selected_ids = activity_res.selected_ids or [
+            item.candidate_id for day in activity_res.day_plans for item in day.items
+        ]
+        candidates_by_id = {candidate.id: candidate for candidate in activity_res.candidates}
+        selected_candidates = [
+            candidates_by_id[candidate_id]
+            for candidate_id in selected_ids
+            if candidate_id in candidates_by_id
+        ]
+        flight = next(
+            (candidate for candidate in flight_res.candidates if candidate.id == flight_res.selected_id),
+            None,
+        ) if flight_res else None
+        stay = next(
+            (candidate for candidate in stay_res.candidates if candidate.id == stay_res.selected_id),
+            None,
+        ) if stay_res else None
+        final_day_plans = sequence_itinerary(
+            request,
+            selected_candidates,
+            stay,
+            flight,
+            available_activities=activity_res.candidates,
+        )
+        surviving_ids = [item.candidate_id for day in final_day_plans for item in day.items]
+        dropped_ids = [candidate_id for candidate_id in selected_ids if candidate_id not in set(surviving_ids)]
+        activities_minor = sum(item.cost_minor for day in final_day_plans for item in day.items)
+        reconciled_activity = activity_res.model_copy(
+            update={
+                "selected_ids": surviving_ids,
+                "day_plans": final_day_plans,
+                "total_cost_minor": activities_minor,
+            }
+        )
+    else:
+        activities_minor = 0
 
     report = compute_budget_report(
         request,
@@ -65,11 +104,33 @@ def budget_check(state: TripState) -> dict:
             retry_counts[category] = retry_counts.get(category, 0) + 1
             pending_retries.append(category)
 
+    events = [event]
+    if dropped_ids:
+        dropped_names = [
+            candidate.name
+            for candidate in activity_res.candidates
+            if candidate.id in dropped_ids
+        ]
+        events.append(
+            make_event(
+                state,
+                agent="activity",
+                event_type="warning",
+                offset=1,
+                message=(
+                    "Activities could not be scheduled and were removed from the cost: "
+                    + ", ".join(dropped_names)
+                ),
+                payload={"dropped_ids": dropped_ids, "dropped_names": dropped_names},
+            )
+        )
+
     return {
+        "activity_result": reconciled_activity,
         "budget_report": report,
         "retry_counts": retry_counts,
         "pending_retries": list(dict.fromkeys(pending_retries)),
-        "events": [event],
+        "events": events,
     }
 
 

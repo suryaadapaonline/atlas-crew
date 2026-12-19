@@ -38,9 +38,12 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 "events": [started],
             }
 
-        existing_ids = [item.candidate_id for day in current.day_plans for item in day.items]
+        existing_ids = current.selected_ids or [
+            item.candidate_id for day in current.day_plans for item in day.items
+        ]
+        existing_id_set = set(existing_ids)
         remaining_candidates = [
-            candidate for candidate in current.candidates if candidate.id not in set(existing_ids)
+            candidate for candidate in current.candidates if candidate.id not in existing_id_set
         ]
         if not remaining_candidates:
             return {
@@ -104,9 +107,27 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
         existing_by_id = {candidate.id: candidate for candidate in current.candidates}
         all_selected_ids = existing_ids + added_ids
         selected = [existing_by_id[cid] for cid in all_selected_ids]
-        new_activity_total = sum(candidate.price_minor for candidate in selected)
         flight_result = state.get("flight_result")
         stay_result = state.get("stay_result")
+        flight = next(
+            (candidate for candidate in flight_result.candidates if candidate.id == flight_result.selected_id),
+            None,
+        ) if flight_result else None
+        stay = next(
+            (candidate for candidate in stay_result.candidates if candidate.id == stay_result.selected_id),
+            None,
+        ) if stay_result else None
+        day_plans = sequence_itinerary(
+            request,
+            selected,
+            stay,
+            flight,
+            available_activities=current.candidates,
+        )
+        surviving_ids = [item.candidate_id for day in day_plans for item in day.items]
+        surviving_id_set = set(surviving_ids)
+        dropped_ids = [candidate_id for candidate_id in all_selected_ids if candidate_id not in surviving_id_set]
+        new_activity_total = sum(item.cost_minor for day in day_plans for item in day.items)
         verified_report = compute_budget_report(
             request,
             allocation,
@@ -133,23 +154,15 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 ],
             }
 
-        flight = next(
-            (candidate for candidate in flight_result.candidates if candidate.id == flight_result.selected_id),
-            None,
-        ) if flight_result else None
-        stay = next(
-            (candidate for candidate in stay_result.candidates if candidate.id == stay_result.selected_id),
-            None,
-        ) if stay_result else None
-        day_plans = sequence_itinerary(
-            request,
-            selected,
-            stay,
-            flight,
-            available_activities=current.candidates,
-        )
+        dropped_id_set = set(dropped_ids)
+        dropped_names = [candidate.name for candidate in selected if candidate.id in dropped_id_set]
+        if dropped_ids:
+            warning = "Remaining-slack sequencing dropped activities: " + ", ".join(dropped_names)
+        else:
+            warning = None
         updated = ActivityResult(
             candidates=current.candidates,
+            selected_ids=surviving_ids,
             day_plans=day_plans,
             total_cost_minor=new_activity_total,
             status="ok",
@@ -176,7 +189,25 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
         return {
             "activity_result": updated,
             "slack_pass_done": True,
-            "events": [started, event],
+            "slack_pass_warning": warning,
+            "events": [
+                started,
+                event,
+                *(
+                    [
+                        make_event(
+                            state,
+                            agent="activity",
+                            event_type="warning",
+                            offset=2,
+                            message=warning,
+                            payload={"dropped_ids": dropped_ids, "dropped_names": dropped_names},
+                        )
+                    ]
+                    if warning
+                    else []
+                ),
+            ],
         }
 
     return use_remaining_slack

@@ -213,14 +213,13 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
 
         selected_flight = _selected_flight(state)
         selected_stay = _selected_stay(state)
-        chosen_activities = _selected_activities(state)
         available_activities = activity_res.candidates if activity_res is not None else []
-        day_plans = sequence_itinerary(
-            request,
-            chosen_activities,
-            selected_stay,
-            selected_flight,
-            available_activities=available_activities,
+        # budget_check has already sequenced with selected flight/stay and
+        # reconciled activity cost. Keep that exact itinerary for final output.
+        day_plans = (
+            activity_res.day_plans
+            if activity_res is not None
+            else sequence_itinerary(request, [], selected_stay, selected_flight)
         )
 
         warnings: list[str] = [f"{e.node}: {e.message}" for e in errors]

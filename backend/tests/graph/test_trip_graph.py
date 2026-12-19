@@ -1,11 +1,12 @@
 """End-to-end LangGraph state machine tests with mock providers and FakeLLM."""
 
 import random
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 
 from app.graph.builder import build_trip_graph
+from app.graph.nodes.budget import budget_check
 from app.llm.client import ActivitySelection, DayActivitySelection
 from app.llm.errors import LLMRateLimitError
 from app.llm.fake import FakeLLM
@@ -16,6 +17,7 @@ from app.providers.mock.adapters import (
 )
 from app.providers.registry import ProviderBundle
 from app.schemas.candidates import ActivityCandidate, FlightCandidate, StayCandidate
+from app.schemas.plan import ActivityResult, CategoryAllocation, FlightResult
 from app.schemas.trip_request import TripPreferences, TripRequest
 from app.services.money import major_to_minor
 
@@ -502,3 +504,94 @@ def test_unaffordable_activity_minimum_keeps_plan_and_adds_warning() -> None:
         event.event_type == "warning" and "Activity minimum not met" in event.message
         for event in result["events"]
     )
+
+
+@pytest.mark.parametrize(
+    ("city", "budget_inr", "pace"),
+    [
+        ("Goa", 29000, "relaxed"),
+        ("Jaipur", 90000, "balanced"),
+        ("Tokyo", 150000, "packed"),
+        ("Paris", 150000, "relaxed"),
+        ("Bali", 90000, "packed"),
+    ],
+)
+def test_final_activity_cost_matches_itinerary_and_budget_total(
+    city: str, budget_inr: int, pace: str
+) -> None:
+    req = _make_request(budget_inr=budget_inr, destination=city).model_copy(
+        update={
+            "preferences": TripPreferences(
+                pace=pace, interests=["culture", "food"]
+            )
+        }
+    )
+    result = build_trip_graph(
+        providers=_mock_providers(), llm=FakeLLM(), clock=_clock
+    ).invoke(_initial_state(req, trip_id=f"cost-{city}-{pace}"))
+    plan = result["final_plan"]
+
+    assert plan is not None
+    if plan.budget_report is None:  # Early infeasible exit has no priced itinerary.
+        assert plan.status == "infeasible"
+        return
+    itinerary_activity_cost = sum(
+        item.cost_minor for day in plan.day_plans for item in day.items
+    )
+    report = plan.budget_report
+    assert itinerary_activity_cost == report.activities_minor
+    assert report.total_minor == (
+        report.flights_minor
+        + report.stay_minor
+        + report.activities_minor
+        + report.daily_living_minor
+    )
+
+
+def test_budget_check_removes_dropped_activities_from_cost_and_emits_warning() -> None:
+    req = _make_request(budget_inr=90000, nights=1)
+    flight = MockFlightProvider().search_flights(req)[0].model_copy(
+        update={
+            "depart_at": datetime.combine(req.start_date, time(18, 0), tzinfo=UTC),
+            "duration_minutes": 120,
+            "return_at": datetime.combine(req.end_date, time(10, 0), tzinfo=UTC),
+        }
+    )
+    activities = [
+        ActivityCandidate(
+            id=f"late-{idx}", name=f"Late activity {idx}", category="culture",
+            neighborhood="Central", lat=15.5, lon=73.8, duration_minutes=60,
+            price_minor=10000, currency="INR", tier="budget", description="",
+            best_time_of_day="morning",
+        )
+        for idx in range(2)
+    ]
+    state = {
+        "trip_id": "dropped-activity",
+        "request": req,
+        "allocation": CategoryAllocation(
+            flights_minor=flight.price_minor, stay_minor=0,
+            activities_minor=20000, daily_living_floor_minor=0,
+        ),
+        "flight_result": FlightResult(
+            candidates=[flight], selected_id=flight.id, selected_cost_minor=flight.price_minor
+        ),
+        "activity_result": ActivityResult(
+            candidates=activities,
+            selected_ids=[activity.id for activity in activities],
+            total_cost_minor=sum(activity.price_minor for activity in activities),
+        ),
+        "events": [],
+    }
+
+    result = budget_check(state)
+
+    assert result["activity_result"].total_cost_minor == sum(
+        item.cost_minor
+        for day in result["activity_result"].day_plans
+        for item in day.items
+    )
+    assert len(result["activity_result"].selected_ids) == 1
+    assert result["budget_report"].activities_minor == result["activity_result"].total_cost_minor
+    dropped_event = next(event for event in result["events"] if event.event_type == "warning")
+    assert "Late activity" in dropped_event.message

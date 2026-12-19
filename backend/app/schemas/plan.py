@@ -110,6 +110,7 @@ class ActivityResult(BaseModel):
     """Output produced by the Activity Curator agent."""
 
     candidates: list[ActivityCandidate] = Field(default_factory=list)
+    selected_ids: list[str] = Field(default_factory=list)
     day_plans: list[DayPlan] = Field(default_factory=list)
     total_cost_minor: int = Field(default=0, ge=0)
     exceeds_ceiling: bool = False
