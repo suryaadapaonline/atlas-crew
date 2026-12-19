@@ -334,6 +334,18 @@ class AlwaysRetryFailLLM(FakeLLM):
         raise LLMRateLimitError("persistent flight failure")
 
 
+class DailyQuotaLLM(FakeLLM):
+    def __init__(self) -> None:
+        super().__init__()
+        self.flight_attempts = 0
+
+    def select_flight(self, request, candidates, ceiling_minor, avoid_ids=None):
+        self.flight_attempts += 1
+        raise LLMRateLimitError(
+            "daily quota exhausted for model model-X", retryable=False
+        )
+
+
 def test_retryable_worker_retry_succeeds_then_completes() -> None:
     llm = RetryThenSucceedLLM()
     graph = build_trip_graph(providers=_mock_providers(), llm=llm, max_revisions=3, clock=_clock)
@@ -355,3 +367,24 @@ def test_retryable_worker_retry_failure_stays_degraded_and_never_retries_twice()
 
     assert result["final_plan"].status == "degraded"
     assert result["retry_counts"]["flights"] == 1
+
+
+def test_daily_quota_failure_skips_worker_retry_and_degrades_with_model_message() -> None:
+    llm = DailyQuotaLLM()
+    graph = build_trip_graph(providers=_mock_providers(), llm=llm, max_revisions=3, clock=_clock)
+    req = _make_request(budget_inr=100000)
+
+    result = graph.invoke(_initial_state(req, trip_id="daily-quota"))
+
+    assert result["final_plan"].status == "degraded"
+    assert llm.flight_attempts == 1
+    assert result["retry_counts"].get("flights", 0) == 0
+    assert any(
+        error.message == "daily quota exhausted for model model-X"
+        and error.retryable is False
+        for error in result["errors"]
+    )
+    assert any(
+        "daily quota exhausted for model model-X" in warning
+        for warning in result["final_plan"].warnings
+    )

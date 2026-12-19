@@ -52,3 +52,7 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-012: Injectable Date Clock for Deterministic Validation
 - **Decision:** `TripRequest` reads an optional `"today"` date from Pydantic `ValidationInfo.context`, and `build_trip_graph` / `validate_input` accept `clock: Callable[[], date] = date.today`.
 - **Rationale:** Ensures date validation tests and reproducible CLI runs remain stable regardless of wall-clock date.
+
+## ADR-014: Daily Quota Errors Do Not Trigger Worker Retries
+- **Decision:** Gemini daily-quota HTTP 429 errors become typed rate-limit errors with `retryable=False` and a clear message naming the exhausted model. Per-minute 429 errors retain bounded client backoff and may be retried once at the graph worker boundary.
+- **Rationale:** Daily quotas cannot recover within a graph run, so retrying wastes calls and delays degraded finalization. The smoke and schema-check scripts support selecting a single scenario or schema and report total LLM calls to make live quota use visible.

@@ -33,8 +33,8 @@ class LLMTimeoutError(LLMError):
 class LLMRateLimitError(LLMError):
     """Raised when Gemini returns HTTP 429 / quota exhaustion after backoff retries."""
 
-    def __init__(self, message: str) -> None:
-        super().__init__("llm_rate_limit", message, retryable=True)
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__("llm_rate_limit", message, retryable=retryable)
 
 
 class LLMTransientError(LLMError):

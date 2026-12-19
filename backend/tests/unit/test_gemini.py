@@ -161,10 +161,12 @@ def test_daily_quota_error_is_not_retried():
         jitter=lambda low, high: 0.5,
     )
 
-    with pytest.raises(LLMRateLimitError):
+    with pytest.raises(LLMRateLimitError) as exc_info:
         client.propose_allocation_weights(_request(), _feasibility())
 
     assert delays == []
+    assert exc_info.value.retryable is False
+    assert str(exc_info.value) == "daily quota exhausted for model gemini-3.8-flash"
 
 
 def test_backoff_attempt_counts_toward_call_cap():

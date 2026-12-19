@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from datetime import date, timedelta
 from decimal import Decimal
@@ -26,9 +27,23 @@ from app.services.money import major_to_minor
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run selected live Gemini trip scenarios.")
+    parser.add_argument("--model", help="Override both configured Gemini model tiers for this run.")
+    parser.add_argument(
+        "--only",
+        choices=("comfortable", "tight", "impossible"),
+        help="Run only the named budget scenario.",
+    )
+    args = parser.parse_args()
     settings = get_settings()
+    if args.model:
+        settings = settings.model_copy(
+            update={"llm_fast_model": args.model, "llm_manager_model": args.model}
+        )
+    total_calls = 0
     if not settings.gemini_api_key.get_secret_value():
         print("FAIL: GEMINI_API_KEY is not set")
+        print(f"Total LLM calls used: {total_calls}")
         return 1
 
     providers = ProviderBundle(
@@ -43,6 +58,8 @@ def main() -> int:
         ("tight", 30000),
         ("impossible", 5000),
     ]
+    if args.only:
+        scenarios = [scenario for scenario in scenarios if scenario[0] == args.only]
 
     for name, budget_major in scenarios:
         llm = GeminiClient(settings)
@@ -89,6 +106,7 @@ def main() -> int:
                     state_errors.extend(node_output.get("errors", []))
                     if node_output.get("final_plan") is not None:
                         final = node_output["final_plan"]
+        total_calls += llm.get_call_count()
 
         if final is None:
             print(f"FAIL {name}: graph returned no final plan")
@@ -115,6 +133,7 @@ def main() -> int:
                 f"message={error.message} retryable={error.retryable}"
             )
 
+    print(f"Total LLM calls used: {total_calls}")
     return 0
 
 

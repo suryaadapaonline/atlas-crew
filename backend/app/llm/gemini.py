@@ -70,6 +70,10 @@ class GeminiClient:
     def get_metrics(self) -> list[LLMMetrics]:
         return list(self._metrics)
 
+    def get_call_count(self) -> int:
+        """Return the number of API calls attempted, including failed attempts."""
+        return self._call_count
+
     def _reserve_api_call(self) -> None:
         if self._call_count >= self.settings.llm_max_calls_per_run:
             raise LLMBudgetExceededError("Per-run LLM call cap exceeded.")
@@ -144,7 +148,9 @@ class GeminiClient:
                 code = getattr(exc, "code", None)
                 if code == 429:
                     if self._is_daily_quota_error(exc):
-                        raise LLMRateLimitError(str(exc)) from exc
+                        raise LLMRateLimitError(
+                            f"daily quota exhausted for model {model}", retryable=False
+                        ) from exc
                     if attempt < self.settings.llm_max_retries:
                         self._backoff(attempt)
                         continue
@@ -233,6 +239,10 @@ class GeminiClient:
             raise LLMTimeoutError(str(exc)) from exc
         except ClientError as exc:
             if getattr(exc, "code", None) == 429:
+                if self._is_daily_quota_error(exc):
+                    raise LLMRateLimitError(
+                        f"daily quota exhausted for model {model}", retryable=False
+                    ) from exc
                 raise LLMRateLimitError(str(exc)) from exc
             raise LLMTransientError(str(exc)) from exc
         except ServerError as exc:

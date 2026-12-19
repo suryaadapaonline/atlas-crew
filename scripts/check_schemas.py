@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -22,10 +23,18 @@ from google.genai import types
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Check selected Gemini structured-output schemas.")
+    parser.add_argument(
+        "--only",
+        choices=("flight", "stay", "activity", "optimizer"),
+        help="Check only the named schema.",
+    )
+    args = parser.parse_args()
     settings = get_settings()
     key = settings.gemini_api_key.get_secret_value()
     if not key:
         print("FAIL: GEMINI_API_KEY is not set")
+        print("Total LLM calls used: 0")
         return 1
 
     client = genai.Client(api_key=key)
@@ -51,10 +60,14 @@ def main() -> int:
             "Return overrun_minor 0 and recommended ceilings for flights 180000, stay 160000, activities 15000, and daily_living_floor_minor 45000.",
         ),
     ]
+    if args.only:
+        cases = [case for case in cases if case[0] == args.only]
 
     failed = False
+    total_calls = 0
     for name, schema, instruction in cases:
         try:
+            total_calls += 1
             response = client.models.generate_content(
                 model=settings.llm_fast_model,
                 contents=instruction,
@@ -72,6 +85,7 @@ def main() -> int:
             failed = True
             print(f"FAIL {name}: {type(exc).__name__}: {exc}")
 
+    print(f"Total LLM calls used: {total_calls}")
     return 1 if failed else 0
 
 
