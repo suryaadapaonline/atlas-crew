@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     llm_max_tokens_per_run: int = Field(default=120_000, ge=1000)
     activity_slack_threshold_minor: int = Field(default=5000, ge=0)
 
+    api_rate_limit_per_minute: int = Field(default=30, ge=1)
+    api_rate_limit_window_seconds: int = Field(default=60, ge=1)
+    api_max_concurrent_runs: int = Field(default=4, ge=1)
+    api_sse_heartbeat_seconds: float = Field(default=15.0, gt=0.0)
+    api_cors_origins: list[str] = Field(default_factory=list)
+
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_jwt_aud: str = "authenticated"

@@ -30,3 +30,31 @@ python -m venv .venv
 pip install -e ".[dev]"
 pytest
 ```
+
+## Milestone 4 API and SSE
+
+Start the API from the backend folder. The default `LLM_MODE=fake` works without network access; set `LLM_MODE=gemini` and configure the Gemini environment values in `.env` to use Gemini.
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Create a trip and keep its ID in PowerShell:
+
+```powershell
+$body = '{"origin":"Bengaluru","destination":"Goa","start_date":"2030-01-10","end_date":"2030-01-14","travelers":1,"budget_minor":2900000,"currency":"INR","preferences":{"pace":"relaxed","interests":["beaches","food"]}}'
+$created = curl.exe -sS -X POST http://127.0.0.1:8000/api/trips -H "Content-Type: application/json" -H "Idempotency-Key: demo-trip-001" -d $body | ConvertFrom-Json
+$tripId = $created.trip_id
+```
+
+Stream the run with `curl.exe -N` so event chunks display as they arrive. Reconnect with `Last-Event-ID` to replay only newer buffered events:
+
+```powershell
+curl.exe -N "http://127.0.0.1:8000/api/trips/$tripId/stream"
+curl.exe -N -H "Last-Event-ID: 4" "http://127.0.0.1:8000/api/trips/$tripId/stream"
+curl.exe -sS "http://127.0.0.1:8000/api/trips/$tripId"
+```
+
+The M4 repository, event buffer, idempotency, rate limiting, and development user are in memory and reset when the process restarts. Supabase JWT verification and persistence are planned for M6.
+

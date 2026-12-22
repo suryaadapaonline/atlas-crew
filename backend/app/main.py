@@ -1,28 +1,108 @@
-"""FastAPI application factory."""
+"""FastAPI application factory and API error handling."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.routes import router
+from app.api.run_manager import GraphFactory, LLMFactory, ProviderFactory, TripRunManager
 from app.config import Settings, get_settings
+from app.repositories.trips import TripRepository
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create and configure the FastAPI application."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    repository: TripRepository | None = None,
+    llm_factory: LLMFactory | None = None,
+    providers_factory: ProviderFactory | None = None,
+    graph_factory: GraphFactory | None = None,
+) -> FastAPI:
+    """Create an API app with replaceable adapters for tests and future M6 wiring."""
     cfg = settings or get_settings()
     app = FastAPI(
         title=cfg.app_name,
-        version="0.1.0",
-        description="Multi-agent AI travel planner with deterministic budget negotiation.",
+        version="0.2.0",
+        description="Multi-agent AI travel planner with deterministic budget negotiation and SSE events.",
     )
+    app.state.settings = cfg
+    manager_kwargs = {"repository": repository}
+    if llm_factory is not None:
+        manager_kwargs["llm_factory"] = llm_factory
+    if providers_factory is not None:
+        manager_kwargs["providers_factory"] = providers_factory
+    if graph_factory is not None:
+        manager_kwargs["graph_factory"] = graph_factory
+    app.state.run_manager = TripRunManager(cfg, **manager_kwargs)
 
-    @app.get("/health")
-    def healthcheck() -> dict[str, str]:
-        return {
-            "status": "ok",
-            "env": cfg.app_env,
-            "provider_mode": cfg.provider_mode,
-            "llm_mode": cfg.llm_mode,
+    if cfg.api_cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cfg.api_cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_handler(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        del request
+        details = [
+            {
+                "loc": ".".join(str(part) for part in error.get("loc", ())),
+                "msg": error.get("msg", "Invalid value."),
+                "type": error.get("type", "value_error"),
+            }
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "validation_error",
+                    "message": "Request validation failed.",
+                    "details": details,
+                }
+            },
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_error_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        del request
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        defaults = {
+            400: ("bad_request", "Request could not be processed."),
+            404: ("not_found", "Resource not found."),
+            429: ("rate_limited", "Request rate limit reached."),
         }
+        code, message = defaults.get(exc.status_code, ("request_error", "Request could not be processed."))
+        code = str(detail.get("code", code))
+        message = str(detail.get("message", message))
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": code, "message": message, "details": []}},
+            headers=exc.headers,
+        )
 
+    @app.exception_handler(Exception)
+    async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        del request, exc
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "code": "internal_error",
+                    "message": "An internal service error occurred.",
+                    "details": [],
+                }
+            },
+        )
+
+    app.include_router(router)
     return app
 
 

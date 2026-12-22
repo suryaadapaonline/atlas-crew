@@ -78,6 +78,14 @@ flowchart TD
 - Mock activity records carry explicit areas; curated city catalogs cover each requested interest category with multiple candidates and free options. The activity worker emits a warning event when no selected category matches a requested interest.
 - CLI runs display configured model IDs and total LLM calls.
 
+### Milestone 4 Implementation Notes
+- FastAPI exposes typed health, trip creation, trip status, and SSE endpoints. Trip creation returns immediately and a background task continues the graph independently of stream clients.
+- The run task consumes LangGraph `astream(stream_mode="updates")`. Synchronous graph nodes, including Gemini calls, execute on LangGraph's worker thread pool so they do not block the ASGI event loop. The installed LangGraph 1.3.0 `CompiledStateGraph.astream` signature and official streaming reference were checked for this implementation.
+- `RunEventBus` assigns each API event a monotonic `seq` when published, buffers events per trip, supports replay after `Last-Event-ID`, emits heartbeat comments, and retains events through a terminal `done` or sanitized `error` event. Buffers, tasks, idempotency keys, rate counters, and run limits are process-local in M4.
+- The `TripRepository` protocol currently uses a thread-safe in-memory implementation. `get_current_user` returns a fixed development identity until M6 Supabase JWT verification. Ownership checks return 404 for trips belonging to another user.
+- API limits are configured with `API_RATE_LIMIT_PER_MINUTE`, `API_RATE_LIMIT_WINDOW_SECONDS`, and `API_MAX_CONCURRENT_RUNS`; SSE heartbeat interval uses `API_SSE_HEARTBEAT_SECONDS`; CORS origins use JSON-list `API_CORS_ORIGINS`.
+- Known product limitations are tracked in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
+
 ### Milestone 2 Implementation Notes
 - **Fan-in barrier (`defer=True`)**: `budget_check` uses LangGraph 1.3 `defer=True` rather than a static multi-source list edge so it executes once per round both after the 3-way `manager_plan` fan-out and after 1- or 2-worker targeted `Send` re-runs from `manager_revise`.
 - **Degraded short-circuit**: If any worker records a `NodeError` (provider error or rejected `hallucinated_id`), `budget_check` routes directly to `manager_finalize` so partial healthy state is preserved and `FinalPlan.status` is marked `degraded`.
@@ -90,7 +98,7 @@ flowchart TD
 | **M1** | Monorepo skeleton, config, Pydantic schemas, `money.py`, `budget_math.py`, `itinerary_sequencer.py`, provider interfaces + price-elastic mock providers, unit tests |
 | **M2** | LangGraph state machine with fake LLM + mock providers: fan-out, fan-in, bounded revision loop, feasibility exit, CLI runner |
 | **M3** | Gemini structured-output LLM client with schema repair retry and selection-by-ID prompts |
-| **M4** | FastAPI routes + SSE streaming |
+| **M4** | FastAPI routes + replayable SSE, in-memory trip repository, development-user dependency, rate/concurrency limits |
 | **M5** | Next.js App Router UI: planner form, live agent timeline, budget meter, day-wise itinerary |
 | **M6** | Supabase Auth, SQL migrations, RLS policies, persistence |
 | **M7** | Live travel provider adapters + `live -> cache -> mock` fallback chain |

@@ -36,6 +36,7 @@ class AgentEvent(BaseModel):
     """Observable event emitted by every node in the orchestration graph."""
 
     trip_id: str
+    seq: int = Field(default=0, ge=0, description="Monotonic event sequence assigned by the run event bus.")
     run_seq: int = Field(ge=0)
     agent: AgentName
     event_type: EventType

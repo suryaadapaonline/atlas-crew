@@ -189,7 +189,9 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
         return {
             "activity_result": updated,
             "slack_pass_done": True,
-            "slack_pass_warning": warning,
+            # Sequencing details are useful for debugging but are not user-facing
+            # warnings; actual budget and LLM failures above remain visible.
+            "slack_pass_warning": None,
             "events": [
                 started,
                 event,
@@ -198,10 +200,14 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
                         make_event(
                             state,
                             agent="activity",
-                            event_type="warning",
+                            event_type="agent_progress",
                             offset=2,
                             message=warning,
-                            payload={"dropped_ids": dropped_ids, "dropped_names": dropped_names},
+                            payload={
+                                "debug": True,
+                                "dropped_ids": dropped_ids,
+                                "dropped_names": dropped_names,
+                            },
                         )
                     ]
                     if warning
