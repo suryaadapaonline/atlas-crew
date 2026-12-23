@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import router
+from app.api.routes import default_rate_limit_key, router
 from app.api.run_manager import GraphFactory, LLMFactory, ProviderFactory, TripRunManager
 from app.config import Settings, get_settings
 from app.repositories.trips import TripRepository
@@ -18,6 +18,7 @@ def create_app(
     llm_factory: LLMFactory | None = None,
     providers_factory: ProviderFactory | None = None,
     graph_factory: GraphFactory | None = None,
+    rate_limit_key_resolver=None,
 ) -> FastAPI:
     """Create an API app with replaceable adapters for tests and future M6 wiring."""
     cfg = settings or get_settings()
@@ -35,6 +36,7 @@ def create_app(
     if graph_factory is not None:
         manager_kwargs["graph_factory"] = graph_factory
     app.state.run_manager = TripRunManager(cfg, **manager_kwargs)
+    app.state.rate_limit_key_resolver = rate_limit_key_resolver or default_rate_limit_key
 
     if cfg.api_cors_origins:
         app.add_middleware(

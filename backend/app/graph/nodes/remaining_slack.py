@@ -6,7 +6,7 @@ from app.graph.nodes.events_helper import make_event
 from app.graph.state import TripState
 from app.llm.client import LLMClient
 from app.llm.errors import LLMError
-from app.schemas.plan import ActivityResult
+from app.schemas.plan import ActivityResult, CategoryAllocation
 from app.services.budget_math import compute_budget_report
 from app.services.itinerary_sequencer import sequence_itinerary
 from app.services.money import format_money
@@ -68,7 +68,7 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 avoid_ids=existing_ids,
             )
         except LLMError as exc:
-            warning = f"Remaining-slack activity pass skipped: {exc}."
+            warning = "Remaining-slack activity pass skipped because the activity service failed."
             return {
                 "slack_pass_done": True,
                 "slack_pass_warning": warning,
@@ -170,6 +170,14 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 f"{current.rationale} Added {len(added_ids)} activities from remaining slack."
             ),
         )
+        # The run is completed after this bounded pass. Tighten ceilings to
+        # realized spend so category slack cannot become negative after enrichment.
+        allocation = CategoryAllocation(
+            flights_minor=flight_result.selected_cost_minor if flight_result else 0,
+            stay_minor=stay_result.selected_cost_minor if stay_result else 0,
+            activities_minor=new_activity_total,
+            daily_living_floor_minor=allocation.daily_living_floor_minor,
+        )
         event = make_event(
             state,
             agent="budget",
@@ -188,6 +196,7 @@ def make_remaining_slack_node(llm: LLMClient) -> Callable[[TripState], dict]:
         )
         return {
             "activity_result": updated,
+            "allocation": allocation,
             "slack_pass_done": True,
             # Sequencing details are useful for debugging but are not user-facing
             # warnings; actual budget and LLM failures above remain visible.

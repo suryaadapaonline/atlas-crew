@@ -11,9 +11,9 @@ from app.providers.mock.adapters import (
     MockPlacesProvider,
     MockStayProvider,
 )
-from app.providers.mock.catalog import activity_specs, resolve_city_profile
+from app.providers.mock.catalog import AREA_COORDINATES, activity_specs, resolve_city_profile
 from app.schemas.trip_request import TripRequest
-from app.services.itinerary_sequencer import minimum_activity_counts
+from app.services.itinerary_sequencer import minimum_activity_counts, sequence_itinerary
 
 
 def _req(destination: str = "Goa", currency: str = "INR") -> TripRequest:
@@ -35,6 +35,32 @@ def test_mock_providers_are_deterministic() -> None:
     f2 = MockFlightProvider().search_flights(req)
     assert [c.id for c in f1] == [c.id for c in f2]
     assert [c.price_minor for c in f1] == [c.price_minor for c in f2]
+
+
+def test_mock_flight_times_are_explicit_naive_local_wall_times() -> None:
+    req = _req(destination="Paris")
+    flight = MockFlightProvider().search_flights(req)[0]
+    encoded = flight.model_dump_json()
+
+    assert flight.depart_at.tzinfo is None
+    assert flight.arrival_at is not None and flight.arrival_at.tzinfo is None
+    assert flight.return_at.tzinfo is None
+    assert flight.departure_timezone == "Asia/Kolkata"
+    assert flight.destination_timezone == "Europe/Paris"
+    assert "Z" not in encoded
+
+
+def test_activity_times_are_documented_in_destination_local_timezone() -> None:
+    req = _req(destination="Tokyo")
+    plans = sequence_itinerary(
+        req,
+        MockPlacesProvider().search_activities(req)[:2],
+        None,
+        MockFlightProvider().search_flights(req)[0],
+    )
+
+    assert all(day.timezone == "Asia/Tokyo" for day in plans)
+    assert all("Z" not in day.model_dump_json() for day in plans)
 
 
 def test_mock_providers_are_price_elastic_and_respect_filters() -> None:
@@ -96,3 +122,17 @@ def test_known_goa_activity_areas_are_not_assigned_cyclically() -> None:
 
     candidates = {candidate.name: candidate for candidate in MockPlacesProvider().search_activities(_req())}
     assert candidates["Mapusa Friday Spice Market"].neighborhood == "Mapusa"
+
+
+@pytest.mark.parametrize("city", ["Goa", "Jaipur", "Tokyo", "Paris", "Bali", "Reykjavik"])
+def test_catalog_places_have_distinct_coordinates_near_their_stated_areas(city: str) -> None:
+    request = _req(city)
+    places = MockPlacesProvider().search_activities(request)
+    stays = MockStayProvider().search_stays(request, widen_area=True)
+    named_coords = [(p.name, p.lat, p.lon) for p in [*places, *stays]]
+    assert len({(lat, lon) for _, lat, lon in named_coords}) == len(named_coords)
+    profile = resolve_city_profile(city)
+    for activity in places:
+        area_lat, area_lon = AREA_COORDINATES.get(activity.neighborhood, (profile.lat, profile.lon))
+        assert abs(activity.lat - area_lat) < 0.02
+        assert abs(activity.lon - area_lon) < 0.02

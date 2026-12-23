@@ -247,13 +247,61 @@ def resolve_city_profile(destination: str) -> CityProfile:
     )
 
 
-def activity_specs(profile: CityProfile) -> tuple[tuple[str, str, str, int, int, str, str], ...]:
+def activity_specs(profile: CityProfile) -> tuple[tuple[str, str, str, int, int, str, str, float, float], ...]:
     """Return activity records with an explicit, curated area for every item."""
     existing = tuple(
         (*spec[:5], area, spec[5])
         for spec, area in zip(profile.activities, profile.activity_areas, strict=True)
     )
-    return existing + EXTRA_ACTIVITIES.get(profile.name, ())
+    specs = existing + EXTRA_ACTIVITIES.get(profile.name, ())
+    located = []
+    for index, spec in enumerate(specs):
+        lat, lon = area_coordinate(spec[5], profile)
+        # A few meters of deterministic separation for multiple catalog entries
+        # in one named district; this is not the old cyclic city-center placement.
+        located.append((*spec, round(lat + index * 0.00001, 6), round(lon + index * 0.00001, 6)))
+    return tuple(located)
+
+
+# Representative venue coordinates by stated area. Small deterministic offsets
+# give distinct records distinct points while keeping them within the same area.
+AREA_COORDINATES: dict[str, tuple[float, float]] = {
+    "Panjim Fontainhas": (15.4978, 73.8278), "Candolim": (15.5150, 73.7620), "Mapusa": (15.5910, 73.8080),
+    "C-Scheme": (26.9035, 75.7908), "Bani Park": (26.9331, 75.7982), "Mansarovar": (26.8508, 75.7614),
+    "Shinjuku": (35.6938, 139.7034), "Ueno": (35.7141, 139.7738), "Kita-Senju": (35.7498, 139.8050),
+    "Le Marais": (48.8570, 2.3610), "Canal Saint-Martin": (48.8720, 2.3640), "Montrouge": (48.8170, 2.3210),
+    "Ubud Center": (-8.5060, 115.2620), "Canggu": (-8.6470, 115.1380), "Sanur": (-8.6870, 115.2630),
+    "Vagator": (15.5975, 73.7355),
+    "Old Goa": (15.5009, 73.9115),
+    "Panjim Riverfront": (15.4980, 73.8270), "Ponda": (15.4010, 74.0100),
+    "Mollem": (15.3510, 74.2460), "Cavelossim": (15.1690, 73.9420),
+    "Baga": (15.5550, 73.7510), "Anjuna": (15.5730, 73.7400), "Panjim": (15.4980, 73.8275),
+    "Miramar": (15.4750, 73.8070), "Canacona": (14.9950, 74.0510),
+    "Hawa Mahal / Johari Bazaar": (26.9239, 75.8267), "Nahargarh Fort": (26.9370, 75.8150),
+    "Amber": (26.9855, 75.8513), "Pink City": (26.9250, 75.8235),
+    "Johari Bazaar": (26.9220, 75.8260), "Sanganer": (26.8180, 75.8000), "Amber Valley": (26.9900, 75.8600),
+    "Harajuku": (35.6702, 139.7027), "Asakusa": (35.7148, 139.7967), "Shibuya": (35.6595, 139.7005),
+    "Tsukiji": (35.6654, 139.7707), "Azabudai Hills": (35.6604, 139.7380),
+    "Sumida": (35.7100, 139.8100), "Kamakura": (35.3192, 139.5467), "Koganei": (35.7040, 139.5030),
+    "Chiyoda": (35.6852, 139.7528), "Tama River": (35.6400, 139.5300),
+    "Île de la Cité": (48.8530, 2.3501), "Montmartre": (48.8867, 2.3431), "Latin Quarter": (48.8490, 2.3440),
+    "Louvre / 1st Arrondissement": (48.8606, 2.3376),
+    "Saint-Germain-des-Prés": (48.8530, 2.3330), "Port de la Bourdonnais": (48.8600, 2.2920),
+    "Marché d'Aligre": (48.8490, 2.3790),
+    "Père Lachaise": (48.8610, 2.3940), "Buttes-Chaumont": (48.8800, 2.3820),
+    "Bois de Vincennes": (48.8280, 2.4300), "12th Arrondissement": (48.8440, 2.3740),
+    "Ubud": (-8.5069, 115.2625), "Tegallalang": (-8.4320, 115.2790),
+    "Uluwatu": (-8.8290, 115.0840), "Nusa Penida": (-8.7270, 115.5440), "Tampaksiring": (-8.4150, 115.3150),
+    "Kuta": (-8.7180, 115.1690), "Seminyak": (-8.6910, 115.1680),
+    "Bedulu": (-8.5240, 115.2860), "Sangeh": (-8.4600, 115.2200),
+}
+
+
+def area_coordinate(area: str, profile: CityProfile) -> tuple[float, float]:
+    """Return a stable representative point for a curated area or fallback district."""
+    if area in AREA_COORDINATES:
+        return AREA_COORDINATES[area]
+    return profile.lat, profile.lon
 
 
 def scale_usd_minor_to_trip(

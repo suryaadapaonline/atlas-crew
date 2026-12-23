@@ -1,7 +1,7 @@
 """End-to-end LangGraph state machine tests with mock providers and FakeLLM."""
 
 import random
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -546,15 +546,18 @@ def test_final_activity_cost_matches_itinerary_and_budget_total(
         + report.activities_minor
         + report.daily_living_minor
     )
+    if report.within_budget:
+        assert all(value >= 0 for value in report.per_category_slack.values())
 
 
-def test_budget_check_removes_dropped_activities_from_cost_and_emits_warning() -> None:
+def test_budget_check_removes_dropped_activities_from_cost_and_emits_debug_progress() -> None:
     req = _make_request(budget_inr=90000, nights=1)
     flight = MockFlightProvider().search_flights(req)[0].model_copy(
         update={
-            "depart_at": datetime.combine(req.start_date, time(18, 0), tzinfo=UTC),
+            "depart_at": datetime.combine(req.start_date, time(18, 0)),
+            "arrival_at": datetime.combine(req.start_date, time(21, 0)),
             "duration_minutes": 120,
-            "return_at": datetime.combine(req.end_date, time(10, 0), tzinfo=UTC),
+            "return_at": datetime.combine(req.end_date, time(10, 0)),
         }
     )
     activities = [
@@ -591,7 +594,8 @@ def test_budget_check_removes_dropped_activities_from_cost_and_emits_warning() -
         for day in result["activity_result"].day_plans
         for item in day.items
     )
-    assert len(result["activity_result"].selected_ids) == 1
+    assert len(result["activity_result"].selected_ids) == 0
+    assert any(event.event_type == "agent_progress" and event.payload.get("debug") for event in result["events"])
     assert result["budget_report"].activities_minor == result["activity_result"].total_cost_minor
-    dropped_event = next(event for event in result["events"] if event.event_type == "warning")
+    dropped_event = next(event for event in result["events"] if event.payload.get("debug"))
     assert "Late activity" in dropped_event.message

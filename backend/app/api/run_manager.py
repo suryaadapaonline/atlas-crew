@@ -57,6 +57,8 @@ class TripRunManager:
         self._active_runs = 0
         self._lock = asyncio.Lock()
         self._client_requests: dict[str, deque[float]] = defaultdict(deque)
+        self._finished_at: dict[str, float] = {}
+        self._idempotency: dict[tuple[str, str], tuple[TripRecord, float | None]] = {}
 
     def _make_llm(self, settings: Settings) -> LLMClient:
         return GeminiClient(settings) if settings.llm_mode == "gemini" else FakeLLM()
@@ -71,8 +73,11 @@ class TripRunManager:
     ) -> tuple[TripRecord, bool]:
         """Create and schedule a run; return ``(record, was_created)``."""
         async with self._lock:
+            self._evict_locked(time.monotonic())
             if idempotency_key:
-                prior = self.repository.find_idempotent(user_id, idempotency_key)
+                idem = (user_id, idempotency_key)
+                entry = self._idempotency.get(idem)
+                prior = entry[0] if entry else None
                 if prior is not None:
                     return prior, False
 
@@ -89,7 +94,14 @@ class TripRunManager:
                 request=request,
                 idempotency_key=idempotency_key,
             )
+            while len(self.events) >= self.settings.api_max_stored_runs:
+                finished = sorted(self._finished_at, key=self._finished_at.get)
+                if not finished:
+                    raise RunLimitError(1, code="too_many_active_runs")
+                self._remove_run_locked(finished[0])
             self.repository.create(record)
+            if idempotency_key:
+                self._idempotency[(user_id, idempotency_key)] = (record, None)
             self.events[trip_id] = RunEventBus()
             self._active_runs += 1
             task = asyncio.create_task(self._execute(record), name=f"trip-run-{trip_id}")
@@ -181,6 +193,29 @@ class TripRunManager:
             await bus.finish()
             async with self._lock:
                 self._active_runs = max(0, self._active_runs - 1)
+                now = time.monotonic()
+                self._finished_at[record.trip_id] = now
+                if record.idempotency_key:
+                    self._idempotency[(record.user_id, record.idempotency_key)] = (
+                        record, now + self.settings.api_run_ttl_seconds
+                    )
+
+    async def evict_stale(self) -> None:
+        async with self._lock:
+            self._evict_locked(time.monotonic())
+
+    def _remove_run_locked(self, trip_id: str) -> None:
+        self.events.pop(trip_id, None)
+        self._finished_at.pop(trip_id, None)
+        self.repository.delete(trip_id)
+
+    def _evict_locked(self, now: float) -> None:
+        for trip_id, finished_at in list(self._finished_at.items()):
+            if now - finished_at >= self.settings.api_run_ttl_seconds:
+                self._remove_run_locked(trip_id)
+        for key, (_record, expires_at) in list(self._idempotency.items()):
+            if expires_at is not None and now >= expires_at:
+                self._idempotency.pop(key, None)
 
     @staticmethod
     def _sanitize_plan(plan: FinalPlan) -> FinalPlan:

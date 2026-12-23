@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     api_rate_limit_window_seconds: int = Field(default=60, ge=1)
     api_max_concurrent_runs: int = Field(default=4, ge=1)
     api_sse_heartbeat_seconds: float = Field(default=15.0, gt=0.0)
+    api_run_ttl_seconds: int = Field(default=3600, ge=1)
+    api_max_stored_runs: int = Field(default=1000, ge=1)
+    api_trusted_proxy_count: int = Field(default=0, ge=0)
     api_cors_origins: list[str] = Field(default_factory=list)
 
     supabase_url: str = ""

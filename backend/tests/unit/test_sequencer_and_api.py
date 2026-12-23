@@ -1,6 +1,6 @@
 """Unit tests for itinerary sequencing and FastAPI healthcheck."""
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -32,9 +32,10 @@ def test_sequence_itinerary_clips_arrival_and_departure_days() -> None:
     # Force an afternoon arrival on Day 1 and early afternoon return on Day 3.
     flight = flight.model_copy(
         update={
-            "depart_at": datetime.combine(start, time(12, 0), tzinfo=UTC),
+            "depart_at": datetime.combine(start, time(12, 0)),
+            "arrival_at": datetime.combine(start, time(13, 30)),
             "duration_minutes": 90,
-            "return_at": datetime.combine(end, time(13, 30), tzinfo=UTC),
+            "return_at": datetime.combine(end, time(13, 30)),
         }
     )
     stay = MockStayProvider().search_stays(req)[0]
@@ -91,9 +92,10 @@ def test_partial_day_minimum_can_be_zero_when_flight_window_has_no_fit() -> None
     )
     flight = MockFlightProvider().search_flights(req)[0].model_copy(
         update={
-            "depart_at": datetime.combine(start, time(18, 0), tzinfo=UTC),
+            "depart_at": datetime.combine(start, time(18, 0)),
+            "arrival_at": datetime.combine(start, time(21, 0)),
             "duration_minutes": 120,
-            "return_at": datetime.combine(req.end_date, time(20, 0), tzinfo=UTC),
+            "return_at": datetime.combine(req.end_date, time(20, 0)),
         }
     )
 

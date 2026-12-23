@@ -16,6 +16,18 @@ from app.api.schemas import (
 )
 from app.schemas.trip_request import TripRequest
 
+
+def default_rate_limit_key(request: Request, trusted_proxy_count: int) -> str:
+    """Resolve the client address, trusting only the configured rightmost proxies."""
+    peer = request.client.host if request.client else "unknown"
+    if trusted_proxy_count <= 0:
+        return peer
+    addresses = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if not addresses:
+        return peer
+    client_index = max(0, len(addresses) - trusted_proxy_count - 1)
+    return addresses[client_index]
+
 router = APIRouter()
 
 
@@ -56,7 +68,9 @@ async def create_trip(
                 status_code=422,
                 detail={"code": "invalid_idempotency_key", "message": "Idempotency-Key must be 1–128 characters."},
             )
-    client_key = request.client.host if request.client else "unknown"
+    client_key = request.app.state.rate_limit_key_resolver(
+        request, request.app.state.settings.api_trusted_proxy_count
+    )
     manager: TripRunManager = request.app.state.run_manager
     try:
         record, _created = await manager.create_run(
@@ -100,6 +114,7 @@ async def stream_trip(
 ) -> StreamingResponse:
     """Replay buffered events after Last-Event-ID, then stream until terminal."""
     manager: TripRunManager = request.app.state.run_manager
+    await manager.evict_stale()
     record = manager.repository.get(trip_id)
     if record is None or record.user_id != user.user_id:
         raise HTTPException(
@@ -163,6 +178,7 @@ async def get_trip(
 ) -> TripStatusResponse:
     """Return the caller-owned trip status and, when available, its final plan."""
     manager: TripRunManager = request.app.state.run_manager
+    await manager.evict_stale()
     record = manager.repository.get(trip_id)
     if record is None or record.user_id != user.user_id:
         raise HTTPException(

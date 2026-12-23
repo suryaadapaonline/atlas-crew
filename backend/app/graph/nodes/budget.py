@@ -115,13 +115,17 @@ def budget_check(state: TripState) -> dict:
             make_event(
                 state,
                 agent="activity",
-                event_type="warning",
+                event_type="agent_progress",
                 offset=1,
                 message=(
                     "Activities could not be scheduled and were removed from the cost: "
                     + ", ".join(dropped_names)
                 ),
-                payload={"dropped_ids": dropped_ids, "dropped_names": dropped_names},
+                payload={
+                    "debug": True,
+                    "dropped_ids": dropped_ids,
+                    "dropped_names": dropped_names,
+                },
             )
         )
 

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.trip_request import CurrencyCode
 
@@ -20,8 +20,21 @@ class FlightCandidate(BaseModel):
     flight_number: str
     origin: str
     destination: str
-    depart_at: datetime
-    return_at: datetime
+    depart_at: datetime = Field(
+        description="Naive local wall-clock departure time in departure_timezone."
+    )
+    arrival_at: datetime | None = Field(
+        default=None,
+        description="Naive local wall-clock arrival time in destination_timezone.",
+    )
+    return_at: datetime = Field(
+        description="Naive local wall-clock return departure time in destination_timezone."
+    )
+    departure_timezone: str = Field(default="Etc/UTC", description="IANA timezone for depart_at.")
+    destination_timezone: str = Field(
+        default="Etc/UTC",
+        description="IANA timezone for arrival_at and return_at.",
+    )
     stops: int = Field(ge=0)
     duration_minutes: int = Field(gt=0)
     cabin_class: Literal["economy", "premium_economy", "business"] = "economy"
@@ -30,6 +43,16 @@ class FlightCandidate(BaseModel):
     tier: CandidateTier
     is_refundable: bool = False
     source: str = "mock"
+
+    @model_validator(mode="after")
+    def require_naive_local_times(self) -> "FlightCandidate":
+        """Prevent local wall-clock fields from being serialized with a false UTC suffix."""
+        if any(
+            value is not None and value.tzinfo is not None
+            for value in (self.depart_at, self.arrival_at, self.return_at)
+        ):
+            raise ValueError("Flight times must be naive local wall-clock values with timezone fields.")
+        return self
 
 
 class StayCandidate(BaseModel):

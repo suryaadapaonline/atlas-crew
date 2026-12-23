@@ -27,6 +27,8 @@ class TripRepository(Protocol):
 
     def get(self, trip_id: str) -> TripRecord | None: ...
 
+    def delete(self, trip_id: str) -> None: ...
+
     def find_idempotent(self, user_id: str, key: str) -> TripRecord | None: ...
 
     def update(
@@ -52,6 +54,10 @@ class InMemoryTripRepository:
     def get(self, trip_id: str) -> TripRecord | None:
         with self._lock:
             return self._records.get(trip_id)
+
+    def delete(self, trip_id: str) -> None:
+        with self._lock:
+            self._records.pop(trip_id, None)
 
     def find_idempotent(self, user_id: str, key: str) -> TripRecord | None:
         with self._lock:

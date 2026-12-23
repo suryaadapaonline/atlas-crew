@@ -222,7 +222,18 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
             else sequence_itinerary(request, [], selected_stay, selected_flight)
         )
 
-        warnings: list[str] = [f"{e.node}: {e.message}" for e in errors]
+        warnings: list[str] = [
+            error.message
+            if error.message.startswith("daily quota exhausted for model ")
+            else "Planning service failed; the plan may be incomplete."
+            for error in errors
+        ]
+        previous_warning_messages = [
+            event.message
+            for event in state.get("events", [])
+            if event.event_type == "warning"
+        ]
+        warnings.extend(previous_warning_messages)
         suggestions: list[str] = []
         activity_minima = minimum_activity_counts(
             request,
@@ -244,6 +255,7 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
             gap = format_money(report.overrun_minor, request.currency)
             warnings.append(f"Plan exceeds budget by {gap} after {state.get('revision_count', 0)} revision(s).")
             suggestions.append(f"Increase budget by {gap} or shorten stay / adjust dates.")
+        warnings = list(dict.fromkeys(warnings))
 
         fallback_summary = build_template_summary(
             request=request,
@@ -299,12 +311,24 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
             suggestions=suggestions,
         )
 
+        final_warning_events = [
+            make_event(
+                state,
+                agent="manager",
+                event_type="warning",
+                offset=offset,
+                message=warning,
+            )
+            for offset, warning in enumerate(warnings)
+            if warning not in previous_warning_messages
+        ]
         events = [
+            *final_warning_events,
             make_event(
                 state,
                 agent="manager",
                 event_type="plan_ready",
-                offset=0,
+                offset=len(final_warning_events),
                 message=f"Final plan ready with status={status}.",
                 payload={"status": status},
             ),
@@ -312,21 +336,11 @@ def make_manager_finalize_node(llm: LLMClient) -> Callable[[TripState], dict]:
                 state,
                 agent="system",
                 event_type="done",
-                offset=1,
+                offset=len(final_warning_events) + 1,
                 message="Orchestration finished.",
                 payload={"status": status},
             ),
         ]
-        for offset, warning in enumerate(minimum_warnings, start=len(events)):
-            events.append(
-                make_event(
-                    state,
-                    agent="activity",
-                    event_type="warning",
-                    offset=offset,
-                    message=warning,
-                )
-            )
 
         return {
             "status": status,
@@ -352,6 +366,7 @@ def finalize_infeasible(state: TripState) -> dict:
         f"is infeasible under budget {budget_str}: minimum floor is {floor_str} "
         f"(shortfall {shortfall})."
     )
+    warning = f"Budget shortfall of {shortfall} below minimum viable floor."
     final_plan = FinalPlan(
         trip_id=state.get("trip_id", "unknown"),
         status="infeasible",
@@ -359,15 +374,22 @@ def finalize_infeasible(state: TripState) -> dict:
         summary=summary,
         feasibility=feasibility,
         revision_count=0,
-        warnings=[f"Budget shortfall of {shortfall} below minimum viable floor."],
+        warnings=[warning],
         suggestions=feasibility.suggestions,
     )
     events = [
         make_event(
             state,
             agent="manager",
-            event_type="plan_ready",
+            event_type="warning",
             offset=0,
+            message=warning,
+        ),
+        make_event(
+            state,
+            agent="manager",
+            event_type="plan_ready",
+            offset=1,
             message=summary,
             payload={"status": "infeasible", "shortfall_minor": feasibility.shortfall_minor},
         ),
@@ -375,7 +397,7 @@ def finalize_infeasible(state: TripState) -> dict:
             state,
             agent="system",
             event_type="done",
-            offset=1,
+            offset=2,
             message="Orchestration finished early (infeasible budget).",
             payload={"status": "infeasible"},
         ),

@@ -89,8 +89,8 @@ class ActivityItem(BaseModel):
     lat: float
     lon: float
     slot: Literal["morning", "afternoon", "evening"]
-    start_time: str
-    end_time: str
+    start_time: str = Field(description="Local wall-clock HH:MM in the parent DayPlan timezone.")
+    end_time: str = Field(description="Local wall-clock HH:MM in the parent DayPlan timezone.")
     duration_minutes: int = Field(gt=0)
     cost_minor: int = Field(ge=0)
     notes: str = ""
@@ -101,6 +101,10 @@ class DayPlan(BaseModel):
 
     day_index: int = Field(ge=1)
     date: date
+    timezone: str = Field(
+        default="Etc/UTC",
+        description="IANA timezone for all ActivityItem start_time/end_time values on this day.",
+    )
     theme: str
     items: list[ActivityItem] = Field(default_factory=list)
     day_cost_minor: int = Field(default=0, ge=0)

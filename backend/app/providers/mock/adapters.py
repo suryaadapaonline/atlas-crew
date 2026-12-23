@@ -1,10 +1,11 @@
 """Deterministic, price-elastic mock implementations of Flight, Stay, and Places providers."""
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from typing import Literal
 
 from app.providers.base import ProviderError
 from app.providers.mock.catalog import (
+    AREA_COORDINATES,
     activity_specs,
     deterministic_hash_int,
     flight_base_usd_minor,
@@ -21,6 +22,7 @@ from app.schemas.candidates import (
 )
 from app.schemas.trip_request import TripRequest
 from app.services.money import convert_minor
+from app.services.timezones import arrival_local_time, timezone_name_for_city
 
 FailureMode = Literal["none", "timeout", "empty", "rate_limit"]
 
@@ -85,8 +87,16 @@ class MockFlightProvider:
                     flight_number=f"{airline[:2].upper()}{num}",
                     origin=request.origin,
                     destination=request.destination,
-                    depart_at=datetime.combine(depart_date, time(dep_h, 30), tzinfo=UTC),
-                    return_at=datetime.combine(return_date, time(ret_h, 15), tzinfo=UTC),
+                    depart_at=datetime.combine(depart_date, time(dep_h, 30)),
+                    arrival_at=arrival_local_time(
+                        datetime.combine(depart_date, time(dep_h, 30)),
+                        dur,
+                        timezone_name_for_city(request.origin),
+                        timezone_name_for_city(request.destination),
+                    ),
+                    return_at=datetime.combine(return_date, time(ret_h, 15)),
+                    departure_timezone=timezone_name_for_city(request.origin),
+                    destination_timezone=timezone_name_for_city(request.destination),
                     stops=stops,
                     duration_minutes=dur,
                     cabin_class="business" if tier == "premium" else "economy",
@@ -199,7 +209,7 @@ class MockStayProvider:
         ]
 
         candidates: list[StayCandidate] = []
-        for (
+        for stay_idx, (
             code,
             suffix,
             stay_type,
@@ -210,7 +220,7 @@ class MockStayProvider:
             usd_night,
             tier,
             amenities,
-        ) in specs:
+        ) in enumerate(specs):
             if not widen_area and neighborhood == profile.outer_neighborhood and max_total_minor is None:
                 continue
 
@@ -230,8 +240,8 @@ class MockStayProvider:
                     name=f"{profile.name} {suffix}",
                     stay_type=stay_type,
                     neighborhood=neighborhood,
-                    lat=round(profile.lat + lat_off, 5),
-                    lon=round(profile.lon + lon_off, 5),
+                    lat=round(AREA_COORDINATES.get(neighborhood, (profile.lat, profile.lon))[0] + 0.0002 + stay_idx * 0.00013, 6),
+                    lon=round(AREA_COORDINATES.get(neighborhood, (profile.lat, profile.lon))[1] + 0.0002 + stay_idx * 0.00013, 6),
                     rating=rating,
                     nightly_rate_minor=nightly_minor,
                     total_price_minor=total_minor,
@@ -263,7 +273,7 @@ class MockPlacesProvider:
         profile = resolve_city_profile(request.destination)
         candidates: list[ActivityCandidate] = []
 
-        for idx, (name, category, tod, dur, usd_pp, neighborhood, desc) in enumerate(
+        for idx, (name, category, tod, dur, usd_pp, neighborhood, desc, lat, lon) in enumerate(
             activity_specs(profile)
         ):
             price_minor = (
@@ -282,8 +292,6 @@ class MockPlacesProvider:
             tier: CandidateTier = (
                 "budget" if usd_pp <= 800 else ("mid" if usd_pp <= 3000 else "premium")
             )
-            lat_delta = ((idx % 5) - 2) * 0.006
-            lon_delta = (((idx + 2) % 5) - 2) * 0.006
             time_of_day: TimeOfDay = tod  # type: ignore[assignment]
 
             candidates.append(
@@ -292,8 +300,8 @@ class MockPlacesProvider:
                     name=name,
                     category=category,
                     neighborhood=neighborhood,
-                    lat=round(profile.lat + lat_delta, 5),
-                    lon=round(profile.lon + lon_delta, 5),
+                    lat=lat,
+                    lon=lon,
                     duration_minutes=dur,
                     price_minor=price_minor,
                     currency=request.currency,

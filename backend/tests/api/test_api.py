@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import CurrentUser, get_current_user
+from app.api.routes import default_rate_limit_key
 from app.config import Settings
 from app.llm.fake import FakeLLM
 from app.main import create_app
@@ -75,7 +76,12 @@ def test_full_stream_replays_events_with_monotonic_ids_through_done() -> None:
             {"flight", "stay", "activity"}
         )
         assert "event: done\n" in response.text
-        assert _wait_until_done(client, trip_id)["final_plan"] is not None
+        final = _wait_until_done(client, trip_id)
+        assert final["final_plan"] is not None
+        emitted_warnings = [
+            event["message"] for event in event_data if event["event_type"] == "warning"
+        ]
+        assert set(emitted_warnings) <= set(final["final_plan"]["warnings"])
 
 
 def test_late_connect_and_last_event_id_replay_buffered_events() -> None:
@@ -178,13 +184,13 @@ def test_concurrent_run_cap_returns_429_and_retry_after() -> None:
             time.sleep(0.2)
             return super().propose_allocation_weights(request, feasibility)
 
-    with TestClient(
-        create_app(
+    app = create_app(
             _settings(api_max_concurrent_runs=1),
             llm_factory=lambda _settings: SlowFakeLLM(),
         )
-    ) as client:
+    with TestClient(app) as client:
         first = client.post("/api/trips", json=_request_payload())
+        assert app.state.run_manager._tasks
         second = client.post("/api/trips", json=_request_payload())
 
         assert first.status_code == 202
@@ -246,3 +252,53 @@ def test_health_openapi_and_stream_contract_are_documented() -> None:
         assert "text/event-stream" in json.dumps(
             openapi["paths"]["/api/trips/{trip_id}/stream"]
         )
+
+
+def test_finished_run_expires_with_its_event_buffer() -> None:
+    with TestClient(create_app(_settings(api_run_ttl_seconds=1))) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        _wait_until_done(client, trip_id)
+        manager = client.app.state.run_manager
+        assert trip_id in manager.events
+        manager._finished_at[trip_id] = time.monotonic() - 2
+        response = client.get(f"/api/trips/{trip_id}")
+        assert response.status_code == 404
+        assert trip_id not in manager.events
+
+
+def test_stored_run_cap_evicts_oldest_finished_run() -> None:
+    with TestClient(create_app(_settings(api_max_stored_runs=1))) as client:
+        first = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        _wait_until_done(client, first)
+        second = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        assert client.get(f"/api/trips/{first}").status_code == 404
+        assert client.get(f"/api/trips/{second}").status_code == 200
+
+
+def test_proxy_forwarding_is_ignored_unless_configured_and_resolver_is_pluggable() -> None:
+    from starlette.requests import Request
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "GET", "scheme": "http", "path": "/", "raw_path": b"/",
+        "query_string": b"", "headers": [(b"x-forwarded-for", b"198.51.100.9, 10.0.0.4")],
+        "client": ("10.0.0.3", 1234), "server": ("test", 80),
+    }
+    request = Request(scope)
+    assert default_rate_limit_key(request, 0) == "10.0.0.3"
+    assert default_rate_limit_key(request, 1) == "198.51.100.9"
+    assert default_rate_limit_key(request, 2) == "198.51.100.9"
+
+
+def test_unexpected_run_exception_is_sanitized_terminal_error_and_failed_status() -> None:
+    def broken_factory(_settings: Settings):
+        raise RuntimeError("private secret detail")
+
+    with TestClient(create_app(_settings(), llm_factory=broken_factory)) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        stream = client.get(f"/api/trips/{trip_id}/stream")
+        result = client.get(f"/api/trips/{trip_id}").json()
+        assert "event: error\n" in stream.text
+        assert "private secret detail" not in stream.text
+        assert result["status"] == "failed"
+        assert not client.app.state.run_manager._tasks

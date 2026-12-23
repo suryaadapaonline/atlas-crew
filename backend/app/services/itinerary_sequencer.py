@@ -6,6 +6,7 @@ from datetime import timedelta
 from app.schemas.candidates import ActivityCandidate, FlightCandidate, StayCandidate
 from app.schemas.plan import ActivityItem, DayPlan
 from app.schemas.trip_request import Pace, TripRequest
+from app.services.timezones import timezone_name_for_city
 
 PACE_MAX_ITEMS_PER_DAY: dict[Pace, int] = {
     "relaxed": 2,
@@ -60,10 +61,15 @@ def minimum_activity_counts(
         return required
 
     day1_start = 9 * 60
-    if (arrival := selected_flight.depart_at + timedelta(
-        minutes=selected_flight.duration_minutes + 60
-    )).date() == request.start_date:
-        day1_start = max(day1_start, arrival.hour * 60 + arrival.minute)
+    arrival = selected_flight.arrival_at or (
+        selected_flight.depart_at + timedelta(minutes=selected_flight.duration_minutes)
+    )
+    arrival_with_transfer = arrival + timedelta(minutes=60)
+    if arrival_with_transfer.date() == request.start_date:
+        day1_start = max(
+            day1_start,
+            arrival_with_transfer.hour * 60 + arrival_with_transfer.minute,
+        )
 
     last_day_end = 21 * 60
     if (cutoff := selected_flight.return_at - timedelta(minutes=150)).date() == request.end_date:
@@ -107,9 +113,10 @@ def sequence_itinerary(
     # Day 1 arrival estimate: depart_at + flight duration + 60m transfer.
     day1_earliest_min = 9 * 60
     if selected_flight is not None:
-        arrival_dt = selected_flight.depart_at + timedelta(
-            minutes=selected_flight.duration_minutes + 60
+        arrival_dt = selected_flight.arrival_at or (
+            selected_flight.depart_at + timedelta(minutes=selected_flight.duration_minutes)
         )
+        arrival_dt += timedelta(minutes=60)
         if arrival_dt.date() == request.start_date:
             day1_earliest_min = max(day1_earliest_min, arrival_dt.hour * 60 + arrival_dt.minute)
 
@@ -233,6 +240,7 @@ def sequence_itinerary(
             DayPlan(
                 day_index=day_idx,
                 date=current_date,
+                timezone=timezone_name_for_city(request.destination),
                 theme=theme,
                 items=items,
                 day_cost_minor=sum(item.cost_minor for item in items),

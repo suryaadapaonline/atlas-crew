@@ -13,6 +13,7 @@ dependencies = [
     "langgraph>=0.4.0",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.6.0",
+    "tzdata>=2025.1; platform_system == 'Windows'",
     "uvicorn[standard]>=0.32.0",
 ]
 
