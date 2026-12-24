@@ -232,6 +232,9 @@ def test_targeted_rerun_one_worker_and_budget_check_once_per_round() -> None:
 
     budget_checks = [ev for ev in result["events"] if ev.event_type == "budget_checked"]
     assert len(budget_checks) == 3  # initial round, revision round, slack verification
+    assert budget_checks[0].payload["currency"] == req.currency
+    assert budget_checks[0].payload["allocation"]["flights_minor"] >= 0
+    assert budget_checks[0].payload["remaining_minor"] >= 0
 
 
 def test_targeted_rerun_two_workers_and_budget_check_once_per_round() -> None:

@@ -252,6 +252,9 @@ def test_health_openapi_and_stream_contract_are_documented() -> None:
         assert "text/event-stream" in json.dumps(
             openapi["paths"]["/api/trips/{trip_id}/stream"]
         )
+        stream_schema = openapi["paths"]["/api/trips/{trip_id}/stream"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        assert stream_schema["x-sse-event-schema"]["$ref"] == "#/components/schemas/AgentEvent"
+        assert openapi["components"]["schemas"]["AgentEvent"]["properties"]["seq"]["type"] == "integer"
 
 
 def test_finished_run_expires_with_its_event_buffer() -> None:

@@ -1,0 +1,53 @@
+import type { AgentEvent } from "@/lib/events";
+
+export const terminalEventFixtures: AgentEvent[] = [
+  {
+    trip_id: "trip-completed",
+    seq: 1,
+    run_seq: 1,
+    agent: "system",
+    event_type: "done",
+    revision_no: 0,
+    message: "Plan ready",
+    payload: { status: "completed" },
+  },
+  {
+    trip_id: "trip-infeasible",
+    seq: 1,
+    run_seq: 1,
+    agent: "system",
+    event_type: "done",
+    revision_no: 0,
+    message: "Budget floor exceeds budget",
+    payload: { status: "infeasible" },
+  },
+  {
+    trip_id: "trip-over",
+    seq: 1,
+    run_seq: 1,
+    agent: "system",
+    event_type: "done",
+    revision_no: 0,
+    message: "Plan exceeds budget",
+    payload: { status: "over_budget" },
+  },
+  {
+    trip_id: "trip-degraded",
+    seq: 1,
+    run_seq: 1,
+    agent: "system",
+    event_type: "done",
+    revision_no: 0,
+    message: "Partial plan ready",
+    payload: { status: "degraded" },
+  },
+  {
+    trip_id: "trip-failed",
+    seq: 1,
+    run_seq: 1,
+    agent: "system",
+    event_type: "error",
+    revision_no: 0,
+    message: "Planning stopped",
+  },
+];

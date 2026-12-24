@@ -64,7 +64,7 @@ def test_sequence_itinerary_meets_minimums_on_full_and_partial_days() -> None:
             id=f"free-{idx}", name=f"Free activity {idx}", category="sightseeing",
             description="Free", neighborhood="Central", lat=15.5, lon=73.8,
             price_minor=0, duration_minutes=60, best_time_of_day="any",
-            currency="INR", tier="budget",
+            currency="INR", tier="budget", source="curated-provider",
         )
         for idx in range(8)
     ]
@@ -72,6 +72,7 @@ def test_sequence_itinerary_meets_minimums_on_full_and_partial_days() -> None:
     plans = sequence_itinerary(req, candidates, None, None)
 
     counts = [len(day.items) for day in plans]
+    assert all(item.source == "curated-provider" for day in plans for item in day.items)
     assert counts[0] >= 1
     assert counts[1:3] == [2, 2]
     assert counts[-1] >= 1

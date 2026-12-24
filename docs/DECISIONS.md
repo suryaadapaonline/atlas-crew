@@ -76,3 +76,15 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-019: Explicit Local Times, Curated Coordinates, and Bounded API State
 - **Decision:** Flight wall-clock fields remain naive local datetimes and carry explicit IANA departure and destination timezone names; activity clock times are local to `DayPlan.timezone`. Mock activity and stay coordinates are selected from explicit area coordinates. Internal sequencing drops are `agent_progress` debug events; only user-visible warning events are copied into `FinalPlan.warnings`. After an accepted remaining-slack pass, category ceilings are tightened to realized category spend. API run records and event buffers expire after `API_RUN_TTL_SECONDS` (default 3600) and are capped by `API_MAX_STORED_RUNS`; idempotency keys are scoped by user and expire with the same TTL. Rate limits use a pluggable resolver that ignores forwarded headers unless `API_TRUSTED_PROXY_COUNT` is configured, then trusts only that number of rightmost proxy hops.
 - **Rationale:** Local wall times must not claim to be UTC, displayed places and allocations must be internally consistent, and process-local API state needs explicit bounds while the service remains single-worker before M6.
+
+## ADR-020: Atlas Journal Identity with Voyage Console Live Structure
+- **Decision:** M5 starts with an ivory/ink/forest/brass identity, serif destination and day headings, and sans-serif UI. Future finished plans use an editorial Journal layout; live plans use an agent timeline rail and persistent budget panel. Both share light/dark tokens. No map or photo dependency is introduced. Theme follows system preference until a user saves a manual choice. Strong interactive borders and focus outlines are contrast-tested; status tints use AA text in both themes. Agents use icon, label, and status text, and budget categories pair labels with patterns.
+- **Rationale:** The editorial visual character and operational live state can coexist without splitting tokens or relying on imagery, hue alone, or color-only status cues.
+
+## ADR-021: Backend-Reported Budget Revision Detail in SSE
+- **Decision:** Each `budget_checked` event includes the currency, active category allocation, and deterministic actual category amounts. The frontend renders the values directly for each revision and does not infer budget allocations or calculate trip totals.
+- **Rationale:** The final plan reports actual totals but does not retain a per-revision allocation snapshot. Including the snapshot in the event stream provides an auditable live comparison while keeping money math in the backend.
+
+## ADR-022: Preserve Activity Provenance in Scheduled Items
+- **Decision:** `ActivityItem` carries the originating candidate's `source` through sequencing and the generated OpenAPI type. The frontend uses that field to show a Demo data badge only for mock-sourced itinerary items.
+- **Rationale:** Scheduled activities should retain the same data provenance available on selected flights and stays so the UI can label mock data without inferring provider mode.

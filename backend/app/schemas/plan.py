@@ -94,6 +94,7 @@ class ActivityItem(BaseModel):
     duration_minutes: int = Field(gt=0)
     cost_minor: int = Field(ge=0)
     notes: str = ""
+    source: str = "mock"
 
 
 class DayPlan(BaseModel):

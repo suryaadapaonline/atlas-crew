@@ -58,3 +58,26 @@ curl.exe -sS "http://127.0.0.1:8000/api/trips/$tripId"
 
 The M4 repository, event buffer, idempotency, rate limiting, and development user are in memory and reset when the process restarts. Supabase JWT verification and persistence are planned for M6.
 
+## Milestone 5 frontend (Windows)
+
+Run the backend and frontend in two PowerShell terminals from the repository root. The backend uses fake mode by default for local development; the frontend reads its API URL from `frontend/.env.local`.
+
+**Terminal 1 — backend**
+
+```powershell
+cd backend
+if (-not (Test-Path .venv)) { py -m venv .venv; .\.venv\Scripts\python.exe -m pip install -e ".[dev]" }
+..venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**Terminal 2 — frontend**
+
+```powershell
+cd frontend
+Copy-Item .env.local.example .env.local
+npm.cmd install
+npm.cmd run dev
+```
+
+Open `http://localhost:3000`. Plan a trip from the landing page; the live trip view follows the run through replayable SSE. To validate the frontend, run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run test`, `npm.cmd run build`, and `npm.cmd run test:e2e` from `frontend`. Playwright's visual smoke test saves 24 screenshots (four views, three widths, and both themes) under `docs/screenshots/`.
+

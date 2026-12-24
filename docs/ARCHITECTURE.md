@@ -88,6 +88,19 @@ flowchart TD
 - API limits are configured with `API_RATE_LIMIT_PER_MINUTE`, `API_RATE_LIMIT_WINDOW_SECONDS`, and `API_MAX_CONCURRENT_RUNS`; SSE heartbeat interval uses `API_SSE_HEARTBEAT_SECONDS`; CORS origins use JSON-list `API_CORS_ORIGINS`.
 - Known product limitations are tracked in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
+### Milestone 5 Round 1 Frontend Foundations
+- `/frontend` is a Next.js App Router, strict TypeScript, Tailwind CSS 4 project with Lucide, ESLint, Prettier, and Vitest. `src/styles/tokens.css` holds shared light/dark tokens; the Tailwind `@theme inline` mapping is in the imported app stylesheet so Tailwind utilities use the theme variables.
+- Atlas Journal typography and palette are shared across the future journal plan and console-shaped live view. Theme defaults to `prefers-color-scheme`; an early inline bootstrap applies saved user preference before paint. Agent identity uses icon, label, and text status; budget category keys include labels and patterns.
+- `npm run api:types` generates TypeScript types from FastAPI OpenAPI. SSE payload type `AgentEvent` is exposed through the stream response's `x-sse-event-schema` reference. The frontend client uses fetch streaming, replay IDs, bounded reconnect backoff, and abort signals.
+- `reduceEvents` deduplicates by `seq`, sorts replayed/out-of-order events, and derives agent state, revision, budget history, warnings, and terminal status. Vitest covers reducer behavior, SSE parsing, money formatting, and AA/3:1 contrast thresholds; `npm run build` runs tests and typecheck first.
+
+### Milestone 5 Round 2 Pages
+- The landing page links into `/trips/new`; the planner validates route, dates, traveler bounds, notes, and currency-specific budget input before sending the generated `TripRequest` shape. Budget text is parsed as decimal text with integer arithmetic; trip totals shown later always come from backend reports/events.
+- `/trips/[id]` fetches status and final plan first, then connects to replayable SSE for active runs. The timeline uses the existing reducer and only renders user-facing events. It transitions from the Voyage Console live layout to an Atlas Journal itinerary for completed and degraded plans, and has explicit infeasible, over-budget, failed, unavailable, rate-limited, reconnecting, and offline messages.
+- Budget-check events include the allocation in force alongside the actual category amounts and currency. This lets the live budget panel compare allocation and actual for each backend revision without deriving or estimating prices in the browser.
+- Scheduled activity items preserve their provider `source` so the journal can display the shared Demo data badge on mock-sourced activities, just as it does for mock flight and stay cards.
+- Frontend tests cover decimal-string minor-unit parsing, form validation, and server-rendered terminal status views using recorded events. A Playwright end-to-end smoke test is deferred because Playwright and a browser runner are not installed in this project; the existing mocked tests remain network-free.
+
 ### Milestone 2 Implementation Notes
 - **Fan-in barrier (`defer=True`)**: `budget_check` uses LangGraph 1.3 `defer=True` rather than a static multi-source list edge so it executes once per round both after the 3-way `manager_plan` fan-out and after 1- or 2-worker targeted `Send` re-runs from `manager_revise`.
 - **Degraded short-circuit**: If any worker records a `NodeError` (provider error or rejected `hallucinated_id`), `budget_check` routes directly to `manager_finalize` so partial healthy state is preserved and `FinalPlan.status` is marked `degraded`.

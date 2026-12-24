@@ -3,12 +3,14 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.api.routes import default_rate_limit_key, router
 from app.api.run_manager import GraphFactory, LLMFactory, ProviderFactory, TripRunManager
 from app.config import Settings, get_settings
 from app.repositories.trips import TripRepository
+from app.schemas.events import AgentEvent
 
 
 def create_app(
@@ -105,6 +107,20 @@ def create_app(
         )
 
     app.include_router(router)
+
+    def custom_openapi() -> dict:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(title=cfg.app_name, version="0.2.0", routes=app.routes)
+        schema.setdefault("components", {}).setdefault("schemas", {})["AgentEvent"] = (
+            AgentEvent.model_json_schema()
+        )
+        stream_media = schema["paths"]["/api/trips/{trip_id}/stream"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        stream_media["x-sse-event-schema"] = {"$ref": "#/components/schemas/AgentEvent"}
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
     return app
 
 

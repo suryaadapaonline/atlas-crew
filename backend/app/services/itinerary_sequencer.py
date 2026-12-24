@@ -227,6 +227,7 @@ def sequence_itinerary(
                     duration_minutes=cand.duration_minutes,
                     cost_minor=cand.price_minor,
                     notes=cand.description,
+                    source=cand.source,
                 )
             )
             cursor_min = end_min + 30

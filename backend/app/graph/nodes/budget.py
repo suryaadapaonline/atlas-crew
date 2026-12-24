@@ -81,14 +81,17 @@ def budget_check(state: TripState) -> dict:
             f"({'within budget' if report.within_budget else 'overrun ' + format_money(report.overrun_minor, request.currency)})."
         ),
         payload={
+            "currency": request.currency,
             "total_minor": report.total_minor,
             "budget_minor": report.budget_minor,
             "overrun_minor": report.overrun_minor,
+            "remaining_minor": report.remaining_minor,
             "within_budget": report.within_budget,
             "flights_minor": report.flights_minor,
             "stay_minor": report.stay_minor,
             "activities_minor": report.activities_minor,
             "daily_living_minor": report.daily_living_minor,
+            "allocation": allocation.model_dump(),
         },
     )
     retry_counts = dict(state.get("retry_counts", {}))
