@@ -1,0 +1,170 @@
+"""Offline Supabase REST repository contracts."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+import httpx
+
+from app.repositories.trips import SupabaseTripRepository, TripRecord
+from app.schemas.trip_request import TripRequest
+
+
+def _record(trip_id: str = "d1f307efe7df46fcbad157fc00c7a0e8") -> TripRecord:
+    start = date.today() + timedelta(days=20)
+    return TripRecord(
+        trip_id=trip_id,
+        user_id="73c23cae-8dd4-4d7b-8112-41d898fb5212",
+        request=TripRequest(
+            origin="Bengaluru", destination="Goa", start_date=start,
+            end_date=start + timedelta(days=3), budget_minor=900_000, currency="INR",
+        ),
+    )
+
+
+class FakeRestLayer:
+    def __init__(self) -> None:
+        self.rows: dict[str, list[dict[str, Any]]] = {"trips": [], "itinerary_items": [], "agent_logs": []}
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []
+        self.token_owner = {"jwt-a": "73c23cae-8dd4-4d7b-8112-41d898fb5212", "jwt-b": "2d4a6ccf-9080-47c0-a263-5c1cf3bc5dd1"}
+
+    def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        table = url.rsplit("/", 1)[-1]
+        params = kwargs.get("params") or {}
+        body = kwargs.get("json")
+        token = kwargs["headers"].get("Authorization", "").removeprefix("Bearer ")
+        owner = self.token_owner.get(token)
+        self.calls.append((method, table, kwargs))
+        if table == "trips":
+            rows = self.rows[table]
+            if method == "POST":
+                assert body["user_id"] == owner
+                rows.append(dict(body) | {"created_at": "2026-01-01T00:00:00Z"})
+                return httpx.Response(201)
+            matches = [row for row in rows if row["user_id"] == owner]
+            if "id" in params:
+                matches = [row for row in matches if row["id"] == params["id"].removeprefix("eq.")]
+            if method == "GET":
+                return httpx.Response(200, json=matches[:1])
+            if method == "PATCH" and matches:
+                matches[0].update(body)
+                return httpx.Response(204)
+            if method == "DELETE" and matches:
+                rows.remove(matches[0])
+                return httpx.Response(204)
+            return httpx.Response(204)
+        return httpx.Response(200, json=[])
+
+
+def test_supabase_repository_uses_anon_key_and_user_jwt(monkeypatch) -> None:
+    fake = FakeRestLayer()
+    monkeypatch.setattr(httpx, "request", fake.request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    record = _record()
+
+    repository.create(record)
+    stored = repository.get(record.trip_id)
+    assert stored is not None
+    assert stored.user_id == record.user_id
+    assert stored.trip_id == record.trip_id
+    method, table, kwargs = fake.calls[0]
+    assert (method, table) == ("POST", "trips")
+    assert kwargs["headers"]["apikey"] == "anon-only"
+    assert kwargs["headers"]["Authorization"] == "Bearer jwt-a"
+
+
+def test_supabase_repository_respects_rls_for_other_user_ownership(monkeypatch) -> None:
+    fake = FakeRestLayer()
+    monkeypatch.setattr(httpx, "request", fake.request)
+    owner_repo = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    other_repo = owner_repo.for_access_token("jwt-b")
+    record = _record()
+    owner_repo.create(record)
+
+    assert owner_repo.get(record.trip_id) is not None
+    assert other_repo.get(record.trip_id) is None
+
+
+def test_persisted_event_replay_uses_seq_order_and_last_event_id(monkeypatch) -> None:
+    captured: list[dict[str, Any]] = []
+
+    def request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        captured.append(kwargs)
+        return httpx.Response(
+            200,
+            json=[{"payload": {"seq": 3, "event_type": "done"}}],
+        )
+
+    monkeypatch.setattr(httpx, "request", request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    events = repository.get_events("d1f307efe7df46fcbad157fc00c7a0e8", after_seq=2)
+    assert events == [{"seq": 3, "event_type": "done"}]
+    assert captured[0]["params"]["seq"] == "gt.2"
+    assert captured[0]["params"]["order"] == "seq.asc"
+
+
+def test_idempotency_lookup_is_user_scoped(monkeypatch) -> None:
+    fake = FakeRestLayer()
+    monkeypatch.setattr(httpx, "request", fake.request)
+    owner_repo = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    other_repo = owner_repo.for_access_token("jwt-b")
+    record = _record()
+    record.idempotency_key = "idem-key"
+    owner_repo.create(record)
+
+    assert owner_repo.find_idempotent(record.user_id, "idem-key") is not None
+    assert other_repo.find_idempotent(record.user_id, "idem-key") is None
+
+
+def test_duplicate_idempotency_key_returns_the_original_trip(monkeypatch) -> None:
+    fake = FakeRestLayer()
+    monkeypatch.setattr(httpx, "request", fake.request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    original = _record()
+    original.idempotency_key = "same-key"
+    repository.create(original)
+
+    duplicate = _record("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    duplicate.idempotency_key = "same-key"
+    repository.create(duplicate)
+
+    assert duplicate.trip_id == original.trip_id
+    assert len(fake.rows["trips"]) == 1
+
+
+def test_event_batch_replay_preserves_complete_payload_and_sequence(monkeypatch) -> None:
+    stored: list[dict[str, Any]] = []
+
+    def request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        if method == "POST" and url.endswith("/agent_logs"):
+            stored.extend(kwargs["json"])
+            return httpx.Response(201)
+        if method == "GET" and url.endswith("/agent_logs"):
+            after_seq = int(kwargs["params"]["seq"].removeprefix("gt."))
+            return httpx.Response(
+                200,
+                json=[{"payload": row["payload"]} for row in stored if row["seq"] > after_seq],
+            )
+        raise AssertionError(f"unexpected mocked request: {method} {url}")
+
+    monkeypatch.setattr(httpx, "request", request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    live_events = [
+        {
+            "trip_id": "d1f307efe7df46fcbad157fc00c7a0e8", "seq": 1, "run_seq": 1,
+            "agent": "system", "event_type": "run_started", "revision_no": 0,
+            "message": "Starting.", "payload": {}, "timestamp": "2026-01-01T00:00:00Z",
+            "user_id": "owner",
+        },
+        {
+            "trip_id": "d1f307efe7df46fcbad157fc00c7a0e8", "seq": 2, "run_seq": 2,
+            "agent": "system", "event_type": "done", "revision_no": 0,
+            "message": "Finished.", "payload": {}, "timestamp": "2026-01-01T00:01:00Z",
+            "user_id": "owner",
+        },
+    ]
+    repository.persist_events("d1f307efe7df46fcbad157fc00c7a0e8", live_events)
+
+    assert repository.get_events("d1f307efe7df46fcbad157fc00c7a0e8", after_seq=0) == live_events
+    assert repository.get_events("d1f307efe7df46fcbad157fc00c7a0e8", after_seq=1) == [live_events[1]]

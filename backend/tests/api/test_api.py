@@ -35,6 +35,14 @@ def _request_payload() -> dict:
     }
 
 
+def _test_app(*args, **kwargs):
+    app = create_app(*args, **kwargs)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id="test-user", access_token="test-access-token", expires_at=4_000_000_000
+    )
+    return app
+
+
 def _wait_until_done(client: TestClient, trip_id: str) -> dict:
     for _ in range(300):
         response = client.get(f"/api/trips/{trip_id}")
@@ -51,7 +59,7 @@ def _event_ids(sse_body: str) -> list[int]:
 
 
 def test_full_stream_replays_events_with_monotonic_ids_through_done() -> None:
-    with TestClient(create_app(_settings())) as client:
+    with TestClient(_test_app(_settings())) as client:
         created = client.post("/api/trips", json=_request_payload())
         assert created.status_code == 202
         trip_id = created.json()["trip_id"]
@@ -85,7 +93,7 @@ def test_full_stream_replays_events_with_monotonic_ids_through_done() -> None:
 
 
 def test_late_connect_and_last_event_id_replay_buffered_events() -> None:
-    with TestClient(create_app(_settings())) as client:
+    with TestClient(_test_app(_settings())) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         _wait_until_done(client, trip_id)
 
@@ -108,7 +116,7 @@ def test_idempotency_key_returns_same_trip_without_starting_another_run() -> Non
         llm_instances.append(llm)
         return llm
 
-    with TestClient(create_app(_settings(), llm_factory=make_llm)) as client:
+    with TestClient(_test_app(_settings(), llm_factory=make_llm)) as client:
         headers = {"Idempotency-Key": "same-request-123"}
         first = client.post("/api/trips", json=_request_payload(), headers=headers)
         second = client.post("/api/trips", json=_request_payload(), headers=headers)
@@ -120,7 +128,7 @@ def test_idempotency_key_returns_same_trip_without_starting_another_run() -> Non
 
 
 def test_invalid_trip_request_returns_consistent_422() -> None:
-    response = TestClient(create_app(_settings())).post(
+    response = TestClient(_test_app(_settings())).post(
         "/api/trips", json={**_request_payload(), "budget_minor": 0}
     )
 
@@ -129,12 +137,40 @@ def test_invalid_trip_request_returns_consistent_422() -> None:
     assert response.json()["error"]["details"]
 
 
-def test_trip_owned_by_another_user_is_hidden_with_404() -> None:
-    app = create_app(_settings())
+def test_protected_api_requires_a_valid_bearer_token() -> None:
+    response = TestClient(create_app(_settings())).get("/api/trips")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_list_and_delete_trips_are_user_scoped() -> None:
+    app = _test_app(_settings())
     with TestClient(app) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         _wait_until_done(client, trip_id)
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="other-user")
+        listed = client.get("/api/trips?offset=0&limit=10")
+        assert listed.status_code == 200
+        assert [item["trip_id"] for item in listed.json()["items"]] == [trip_id]
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="other-user", access_token="other-token", expires_at=4_000_000_000
+        )
+        assert client.delete(f"/api/trips/{trip_id}").status_code == 404
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="test-user", access_token="test-access-token", expires_at=4_000_000_000
+        )
+        deleted = client.delete(f"/api/trips/{trip_id}")
+        assert deleted.status_code == 204
+        assert client.get(f"/api/trips/{trip_id}").status_code == 404
+
+
+def test_trip_owned_by_another_user_is_hidden_with_404() -> None:
+    app = _test_app(_settings())
+    with TestClient(app) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        _wait_until_done(client, trip_id)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="other-user", access_token="other-token", expires_at=4_000_000_000
+        )
 
         trip_response = client.get(f"/api/trips/{trip_id}")
         stream_response = client.get(f"/api/trips/{trip_id}/stream")
@@ -155,7 +191,7 @@ def test_raw_provider_errors_are_not_exposed_by_api() -> None:
         )
 
     with TestClient(
-        create_app(_settings(), providers_factory=providers_factory)
+        _test_app(_settings(), providers_factory=providers_factory)
     ) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         response = client.get(f"/api/trips/{trip_id}/stream")
@@ -168,7 +204,7 @@ def test_raw_provider_errors_are_not_exposed_by_api() -> None:
 
 
 def test_rate_limit_returns_429_and_retry_after() -> None:
-    with TestClient(create_app(_settings(api_rate_limit_per_minute=1))) as client:
+    with TestClient(_test_app(_settings(api_rate_limit_per_minute=1))) as client:
         first = client.post("/api/trips", json=_request_payload())
         second = client.post("/api/trips", json=_request_payload())
 
@@ -184,7 +220,7 @@ def test_concurrent_run_cap_returns_429_and_retry_after() -> None:
             time.sleep(0.2)
             return super().propose_allocation_weights(request, feasibility)
 
-    app = create_app(
+    app = _test_app(
             _settings(api_max_concurrent_runs=1),
             llm_factory=lambda _settings: SlowFakeLLM(),
         )
@@ -206,7 +242,7 @@ def test_disconnect_does_not_cancel_background_run() -> None:
             return super().propose_allocation_weights(request, feasibility)
 
     with TestClient(
-        create_app(_settings(), llm_factory=lambda _settings: SlowFakeLLM())
+        _test_app(_settings(), llm_factory=lambda _settings: SlowFakeLLM())
     ) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         with client.stream("GET", f"/api/trips/{trip_id}/stream") as response:
@@ -231,7 +267,7 @@ def test_sse_heartbeat_is_emitted_while_worker_is_waiting() -> None:
         )
 
     with TestClient(
-        create_app(
+        _test_app(
             _settings(api_sse_heartbeat_seconds=0.02), providers_factory=providers_factory
         )
     ) as client:
@@ -242,7 +278,7 @@ def test_sse_heartbeat_is_emitted_while_worker_is_waiting() -> None:
 
 
 def test_health_openapi_and_stream_contract_are_documented() -> None:
-    with TestClient(create_app(_settings())) as client:
+    with TestClient(_test_app(_settings())) as client:
         health = client.get("/health")
         openapi = client.get("/openapi.json").json()
 
@@ -258,7 +294,7 @@ def test_health_openapi_and_stream_contract_are_documented() -> None:
 
 
 def test_finished_run_expires_with_its_event_buffer() -> None:
-    with TestClient(create_app(_settings(api_run_ttl_seconds=1))) as client:
+    with TestClient(_test_app(_settings(api_run_ttl_seconds=1))) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         _wait_until_done(client, trip_id)
         manager = client.app.state.run_manager
@@ -270,7 +306,7 @@ def test_finished_run_expires_with_its_event_buffer() -> None:
 
 
 def test_stored_run_cap_evicts_oldest_finished_run() -> None:
-    with TestClient(create_app(_settings(api_max_stored_runs=1))) as client:
+    with TestClient(_test_app(_settings(api_max_stored_runs=1))) as client:
         first = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         _wait_until_done(client, first)
         second = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
@@ -297,7 +333,7 @@ def test_unexpected_run_exception_is_sanitized_terminal_error_and_failed_status(
     def broken_factory(_settings: Settings):
         raise RuntimeError("private secret detail")
 
-    with TestClient(create_app(_settings(), llm_factory=broken_factory)) as client:
+    with TestClient(_test_app(_settings(), llm_factory=broken_factory)) as client:
         trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
         stream = client.get(f"/api/trips/{trip_id}/stream")
         result = client.get(f"/api/trips/{trip_id}").json()
@@ -305,3 +341,23 @@ def test_unexpected_run_exception_is_sanitized_terminal_error_and_failed_status(
         assert "private secret detail" not in stream.text
         assert result["status"] == "failed"
         assert not client.app.state.run_manager._tasks
+
+
+def test_persistence_failure_keeps_graph_completed_and_warns_user() -> None:
+    from app.repositories.trips import InMemoryTripRepository
+
+    class FailingEventRepository(InMemoryTripRepository):
+        def persist_events(self, trip_id: str, events: list[dict]) -> None:
+            del trip_id, events
+            raise RuntimeError("private database details")
+
+    app = _test_app(_settings(), repository=FailingEventRepository())
+    with TestClient(app) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        stream = client.get(f"/api/trips/{trip_id}/stream")
+        result = client.get(f"/api/trips/{trip_id}").json()
+        assert result["status"] == "completed"
+        assert result["final_plan"] is not None
+        assert any("could not be fully saved" in item for item in result["final_plan"]["warnings"])
+        assert "could not be fully saved" in stream.text
+        assert "private database details" not in stream.text

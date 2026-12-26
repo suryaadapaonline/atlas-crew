@@ -84,7 +84,7 @@ flowchart TD
 - `RunEventBus` assigns each API event a monotonic `seq` when published, buffers events per trip, supports replay after `Last-Event-ID`, emits heartbeat comments, and retains events through a terminal `done` or sanitized `error` event. Buffers, tasks, idempotency keys, rate counters, and run limits are process-local in M4.
 - Flight and activity clocks are local wall times: flight timestamps are naive datetimes paired with IANA timezone fields, and each `DayPlan` declares its timezone for local activity clock values. Mock venues and stays use explicit area coordinates.
 - Finished run records and event buffers expire after `API_RUN_TTL_SECONDS` (default 3600) and storage is bounded by `API_MAX_STORED_RUNS`. Idempotency keys are scoped per user and expire with the run TTL. `API_TRUSTED_PROXY_COUNT` controls how many forwarded proxy hops the injectable rate-limit key resolver trusts.
-- The `TripRepository` protocol currently uses a thread-safe in-memory implementation. `get_current_user` returns a fixed development identity until M6 Supabase JWT verification. Ownership checks return 404 for trips belonging to another user.
+- The `TripRepository` protocol has an in-memory implementation for tests and a Supabase REST implementation selected by `REPOSITORY=supabase`. Supabase calls carry the anon key plus the verified caller JWT, so database RLS applies to all reads and writes.
 - API limits are configured with `API_RATE_LIMIT_PER_MINUTE`, `API_RATE_LIMIT_WINDOW_SECONDS`, and `API_MAX_CONCURRENT_RUNS`; SSE heartbeat interval uses `API_SSE_HEARTBEAT_SECONDS`; CORS origins use JSON-list `API_CORS_ORIGINS`.
 - Known product limitations are tracked in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
@@ -118,3 +118,16 @@ flowchart TD
 | **M6** | Supabase Auth, SQL migrations, RLS policies, persistence |
 | **M7** | Live travel provider adapters + `live -> cache -> mock` fallback chain |
 | **M8** | Budget-adherence evaluation suite, deployment setup, portfolio documentation |
+
+## 7. Supabase schema and RLS
+
+The versioned migration in `supabase/migrations/` creates `public.trips`, `public.itinerary_items`, and `public.agent_logs`. Every table has a `user_id` reference to `auth.users` with cascading deletion. The trip UUID is the canonical persistent identifier; the API renders it as the existing 32-character hex string.
+
+- `trips` stores the validated request, run status, final plan JSON, total minor-unit cost, revision count, timestamps, and optional idempotency key. A partial unique index scopes non-null idempotency keys by user.
+- `itinerary_items` stores flight, stay, and scheduled activity rows. `local_date`, `start_time`, and `end_time` are local wall-clock values; `details` carries the relevant IANA timezone.
+- `agent_logs` stores every emitted event under its monotonic SSE `seq`; the full public event is retained in `payload` for replay.
+- All tables enable RLS. Policies are limited to `authenticated` and compare `(select auth.uid())` with `user_id`. Items and logs also check that the referenced trip belongs to the same user. Trips and items allow owner CRUD; logs allow owner SELECT and INSERT only. `anon` receives no table grants or policies.
+
+`get_current_user` verifies the bearer JWT's signature, expiry, audience, issuer, and subject. `SUPABASE_JWT_MODE=jwks` uses the Supabase Auth JWKS endpoint with an in-process cache and one refresh after an unknown `kid`; `SUPABASE_JWT_MODE=hs256` is available for legacy projects only when `SUPABASE_JWT_SECRET` is configured. Never send the service-role credential. The REST adapter sends `SUPABASE_ANON_KEY` as `apikey` and the caller token as `Authorization: Bearer ...`.
+
+The run task keeps the caller's access token only while it executes. Event rows are batched off the event loop; the SSE buffer remains the live source. A finished trip can replay its persisted event payloads after process restart. If a caller token expires before final writes, the graph continues and the live plan includes a persistence warning; database state cannot be recovered after restart unless the write succeeded. See ADR-023.

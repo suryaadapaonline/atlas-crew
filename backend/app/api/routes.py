@@ -1,9 +1,11 @@
 """Milestone 4 trip and event-stream endpoints."""
 
+import asyncio
+import json
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import CurrentUser, get_current_user
@@ -12,6 +14,8 @@ from app.api.schemas import (
     ApiErrorResponse,
     CreateTripResponse,
     HealthResponse,
+    TripListItem,
+    TripListResponse,
     TripStatusResponse,
 )
 from app.schemas.trip_request import TripRequest
@@ -68,18 +72,23 @@ async def create_trip(
                 status_code=422,
                 detail={"code": "invalid_idempotency_key", "message": "Idempotency-Key must be 1–128 characters."},
             )
-    client_key = request.app.state.rate_limit_key_resolver(
-        request, request.app.state.settings.api_trusted_proxy_count
-    )
+    client_key = user.user_id
     manager: TripRunManager = request.app.state.run_manager
     try:
         record, _created = await manager.create_run(
             request=trip_request,
             user_id=user.user_id,
+            access_token=user.access_token,
             idempotency_key=key,
             client_key=client_key,
         )
     except RunLimitError as exc:
+        if exc.code == "persistence_unavailable":
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "persistence_unavailable", "message": "Trip storage is temporarily unavailable."},
+                headers={"Retry-After": str(exc.retry_after)},
+            ) from None
         message = (
             "Too many trip runs are active."
             if exc.code == "too_many_active_runs"
@@ -115,7 +124,8 @@ async def stream_trip(
     """Replay buffered events after Last-Event-ID, then stream until terminal."""
     manager: TripRunManager = request.app.state.run_manager
     await manager.evict_stale()
-    record = manager.repository.get(trip_id)
+    repository = manager.repository.for_access_token(user.access_token)
+    record = await manager.get_record(repository, trip_id)
     if record is None or record.user_id != user.user_id:
         raise HTTPException(
             status_code=404,
@@ -134,11 +144,21 @@ async def stream_trip(
             detail={"code": "invalid_last_event_id", "message": "Last-Event-ID must be non-negative."},
         )
 
-    bus = manager.events[trip_id]
+    bus = manager.events.get(trip_id)
+    if bus is None and record.status in {"queued", "running"}:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "trip_not_found", "message": "Trip not found."},
+        )
     heartbeat = manager.settings.api_sse_heartbeat_seconds
 
     async def event_stream() -> AsyncIterator[str]:
         nonlocal cursor
+        if bus is None:
+            for event in await asyncio.to_thread(repository.get_events, trip_id, cursor):
+                cursor = int(event["seq"])
+                yield f"id: {cursor}\nevent: {event['event_type']}\ndata: {json.dumps(event)}\n\n"
+            return
         while True:
             events, terminal = await bus.read_after(cursor, heartbeat)
             if events:
@@ -179,7 +199,8 @@ async def get_trip(
     """Return the caller-owned trip status and, when available, its final plan."""
     manager: TripRunManager = request.app.state.run_manager
     await manager.evict_stale()
-    record = manager.repository.get(trip_id)
+    repository = manager.repository.for_access_token(user.access_token)
+    record = await manager.get_record(repository, trip_id)
     if record is None or record.user_id != user.user_id:
         raise HTTPException(
             status_code=404,
@@ -190,3 +211,37 @@ async def get_trip(
         status=record.status,  # type: ignore[arg-type]
         final_plan=record.final_plan,
     )
+
+
+@router.get("/api/trips", response_model=TripListResponse, tags=["trips"])
+async def list_trips(
+    request: Request,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> TripListResponse:
+    """List the caller's trips using user-scoped database access."""
+    repository = request.app.state.run_manager.repository.for_access_token(user.access_token)
+    rows = await asyncio.to_thread(
+        repository.list_for_user, user.user_id, offset=offset, limit=limit
+    )
+    items = [TripListItem(trip_id=row.pop("id"), **row) for row in rows]
+    return TripListResponse(items=items, offset=offset, limit=limit)
+
+
+@router.delete("/api/trips/{trip_id}", status_code=204, tags=["trips"])
+async def delete_trip(
+    trip_id: str,
+    request: Request,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> Response:
+    """Delete a caller-owned trip; inaccessible ids are indistinguishable from missing ids."""
+    repository = request.app.state.run_manager.repository.for_access_token(user.access_token)
+    record = await request.app.state.run_manager.get_record(repository, trip_id)
+    if record is None or record.user_id != user.user_id:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "trip_not_found", "message": "Trip not found."},
+        )
+    await asyncio.to_thread(repository.delete, trip_id)
+    return Response(status_code=204)

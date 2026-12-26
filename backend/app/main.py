@@ -6,10 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
+from app.api.jwt_auth import SupabaseJWTVerifier
 from app.api.routes import default_rate_limit_key, router
 from app.api.run_manager import GraphFactory, LLMFactory, ProviderFactory, TripRunManager
 from app.config import Settings, get_settings
-from app.repositories.trips import TripRepository
+from app.repositories.trips import SupabaseTripRepository, TripRepository
 from app.schemas.events import AgentEvent
 
 
@@ -37,7 +38,12 @@ def create_app(
         manager_kwargs["providers_factory"] = providers_factory
     if graph_factory is not None:
         manager_kwargs["graph_factory"] = graph_factory
+    selected_repository = repository
+    if selected_repository is None and cfg.repository == "supabase":
+        selected_repository = SupabaseTripRepository(cfg.supabase_url, cfg.supabase_anon_key, "")
+        manager_kwargs["repository"] = selected_repository
     app.state.run_manager = TripRunManager(cfg, **manager_kwargs)
+    app.state.jwt_verifier = SupabaseJWTVerifier(cfg)
     app.state.rate_limit_key_resolver = rate_limit_key_resolver or default_rate_limit_key
 
     if cfg.api_cors_origins:
@@ -45,8 +51,8 @@ def create_app(
             CORSMiddleware,
             allow_origins=cfg.api_cors_origins,
             allow_credentials=True,
-            allow_methods=["GET", "POST"],
-            allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
         )
 
     @app.exception_handler(RequestValidationError)

@@ -88,3 +88,7 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-022: Preserve Activity Provenance in Scheduled Items
 - **Decision:** `ActivityItem` carries the originating candidate's `source` through sequencing and the generated OpenAPI type. The frontend uses that field to show a Demo data badge only for mock-sourced itinerary items.
 - **Rationale:** Scheduled activities should retain the same data provenance available on selected flights and stays so the UI can label mock data without inferring provider mode.
+
+## ADR-023: Supabase JWT Verification and User-Scoped Persistence
+- **Decision:** FastAPI verifies Supabase access tokens locally. Asymmetric signing uses a cached Supabase JWKS set and refreshes once for an unknown `kid`; HS256 is available only when explicitly selected and its JWT secret is configured. Database access uses the anon key plus the caller's bearer JWT through the Supabase REST API, so RLS remains the authorization boundary. The background run retains that user's access token only until its writes finish, batches agent events off the event loop, and reports persistence failures through a user-facing warning while allowing graph execution to finish.
+- **Rationale:** Local signature verification avoids an Auth request for every API call. A user-scoped REST request preserves RLS without elevated credentials. The API currently receives no refresh token, so a long-running graph may outlive its access token; this design makes that write failure visible and does not silently switch to a privileged identity.

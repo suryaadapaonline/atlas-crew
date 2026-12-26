@@ -45,6 +45,9 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    repository: Literal["memory", "supabase"] = "memory"
+    supabase_jwt_mode: Literal["jwks", "hs256"] = "jwks"
+    supabase_jwt_secret: SecretStr = Field(default=SecretStr(""))
     supabase_jwt_aud: str = "authenticated"
 
 
