@@ -48,7 +48,7 @@ export function parseMajorAmount(value: string, currency: CreateTripRequest["cur
   return Number(minor);
 }
 
-export function validateTripForm(values: TripFormValues, today = localDateToday()): TripFormErrors {
+export function validateTripForm(values: TripFormValues, today: string): TripFormErrors {
   const errors: TripFormErrors = {};
   if (values.origin.trim().length < 2 || values.origin.trim().length > 80)
     errors.origin = "Enter an origin between 2 and 80 characters.";
@@ -74,13 +74,6 @@ export function validateTripForm(values: TripFormValues, today = localDateToday(
   if (values.mobilityNotes.length > 240)
     errors.mobilityNotes = "Keep mobility notes to 240 characters or fewer.";
   return errors;
-}
-
-function localDateToday(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function toTripRequest(values: TripFormValues): CreateTripRequest {

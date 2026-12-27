@@ -56,18 +56,23 @@ curl.exe -N -H "Last-Event-ID: 4" "http://127.0.0.1:8000/api/trips/$tripId/strea
 curl.exe -sS "http://127.0.0.1:8000/api/trips/$tripId"
 ```
 
-The M4 repository, event buffer, idempotency, rate limiting, and development user are in memory and reset when the process restarts. Supabase JWT verification and persistence are planned for M6.
+The in-memory repository and API coordination reset when the process restarts. Supabase JWT verification and user-scoped persistence are implemented for M6; see [docs/supabase.md](docs/supabase.md).
 
 ## Milestone 5 frontend (Windows)
 
-Run the backend and frontend in two PowerShell terminals from the repository root. The backend uses fake mode by default for local development; the frontend reads its API URL from `frontend/.env.local`.
+Run the backend and frontend in two PowerShell terminals from the repository root. For saved trips and auth, configure the project URL and anon key in each service. Use only public anon/publishable keys in the frontend; never use a service-role key.
 
 **Terminal 1 — backend**
 
 ```powershell
 cd backend
 if (-not (Test-Path .venv)) { py -m venv .venv; .\.venv\Scripts\python.exe -m pip install -e ".[dev]" }
-..venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+$env:REPOSITORY = "supabase"
+$env:API_CORS_ORIGINS = '["http://localhost:3000"]'
+$env:SUPABASE_URL = "https://<project-ref>.supabase.co"
+$env:SUPABASE_ANON_KEY = "<anon-or-publishable-key>"
+$env:LLM_MODE = "fake"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 **Terminal 2 — frontend**
@@ -75,9 +80,12 @@ if (-not (Test-Path .venv)) { py -m venv .venv; .\.venv\Scripts\python.exe -m pi
 ```powershell
 cd frontend
 Copy-Item .env.local.example .env.local
+# Edit .env.local with NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.
 npm.cmd install
 npm.cmd run dev
 ```
 
-Open `http://localhost:3000`. Plan a trip from the landing page; the live trip view follows the run through replayable SSE. To validate the frontend, run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run test`, `npm.cmd run build`, and `npm.cmd run test:e2e` from `frontend`. Playwright's visual smoke test saves 24 screenshots (four views, three widths, and both themes) under `docs/screenshots/`.
+Apply the migration in `supabase/migrations/` first. In Supabase Authentication settings, allow `http://localhost:3000/login` and `http://localhost:3000/**` as redirect URLs and use `http://localhost:3000` as the local site URL. Create an account through `/signup` or **Authentication → Users**. The signup confirmation state follows the project's **Confirm email** setting.
+
+Open `http://localhost:3000`. The planner requires login. To validate the frontend, run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run format:check`, `npm.cmd run test`, `npm.cmd run build`, and `npm.cmd run test:e2e` from `frontend`. Playwright saves 54 screenshots under `docs/screenshots/` for both themes at 360px, 768px, and 1280px, covering landing, planner, live, finished, login, signup, empty and populated dashboard, and the delete dialog. The visual run uses local mock Auth/JWKS and API fixtures on port 3010. The real saved-trip E2E test skips unless `E2E_REAL_AUTH=1`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD` are set; configure the frontend Supabase URL/key and start the backend with `REPOSITORY=supabase`, `LLM_MODE=fake`, and CORS allowing `http://localhost:3010` before running it.
 

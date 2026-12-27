@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from app.repositories.trips import SupabaseTripRepository, TripRecord
+from app.repositories.trips import SupabasePersistenceError, SupabaseTripRepository, TripRecord
 from app.schemas.trip_request import TripRequest
 
 
@@ -74,6 +74,23 @@ def test_supabase_repository_uses_anon_key_and_user_jwt(monkeypatch) -> None:
     assert kwargs["headers"]["Authorization"] == "Bearer jwt-a"
 
 
+def test_scoped_repository_keeps_anon_key_and_replaces_only_the_bearer_token(monkeypatch) -> None:
+    captured: list[dict[str, Any]] = []
+
+    def request(_method: str, _url: str, **kwargs: Any) -> httpx.Response:
+        captured.append(kwargs)
+        return httpx.Response(200, json=[])
+
+    monkeypatch.setattr(httpx, "request", request)
+    root = SupabaseTripRepository("https://example.supabase.co", "anon-key", "")
+    scoped = root.for_access_token("caller-jwt")
+    scoped.find_idempotent("73c23cae-8dd4-4d7b-8112-41d898fb5212", "key")
+
+    assert captured[0]["headers"]["apikey"] == "anon-key"
+    assert captured[0]["headers"]["Authorization"] == "Bearer caller-jwt"
+    assert root._access_token == ""
+
+
 def test_supabase_repository_respects_rls_for_other_user_ownership(monkeypatch) -> None:
     fake = FakeRestLayer()
     monkeypatch.setattr(httpx, "request", fake.request)
@@ -135,8 +152,10 @@ def test_duplicate_idempotency_key_returns_the_original_trip(monkeypatch) -> Non
 
 def test_event_batch_replay_preserves_complete_payload_and_sequence(monkeypatch) -> None:
     stored: list[dict[str, Any]] = []
+    captured: list[dict[str, Any]] = []
 
     def request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        captured.append(kwargs)
         if method == "POST" and url.endswith("/agent_logs"):
             stored.extend(kwargs["json"])
             return httpx.Response(201)
@@ -166,5 +185,34 @@ def test_event_batch_replay_preserves_complete_payload_and_sequence(monkeypatch)
     ]
     repository.persist_events("d1f307efe7df46fcbad157fc00c7a0e8", live_events)
 
+    assert captured[0]["params"]["on_conflict"] == "trip_id,seq"
+    assert captured[0]["headers"]["Prefer"] == "resolution=ignore-duplicates,return=minimal"
     assert repository.get_events("d1f307efe7df46fcbad157fc00c7a0e8", after_seq=0) == live_events
     assert repository.get_events("d1f307efe7df46fcbad157fc00c7a0e8", after_seq=1) == [live_events[1]]
+
+
+def test_postgrest_error_preserves_safe_diagnostic_fields(monkeypatch) -> None:
+    def request(_method: str, _url: str, **_kwargs: Any) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "code": "42501",
+                "message": "new row violates row-level security policy",
+                "details": "trips ownership check rejected the insert",
+                "hint": "compare auth.uid() to user_id",
+            },
+        )
+
+    monkeypatch.setattr(httpx, "request", request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-key", "caller-jwt")
+
+    try:
+        repository._request("POST", "trips", json={})
+    except SupabasePersistenceError as error:
+        assert error.status_code == 403
+        assert error.code == "42501"
+        assert error.message == "new row violates row-level security policy"
+        assert error.details == "trips ownership check rejected the insert"
+        assert error.hint == "compare auth.uid() to user_id"
+    else:
+        raise AssertionError("Expected the structured PostgREST failure.")

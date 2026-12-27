@@ -40,7 +40,12 @@ export function TripPage({ tripId }: { tripId: string }) {
         const initial = await getTrip(tripId, { signal: aborter.signal });
         setStatus(initial.status);
         setPlan(initial.final_plan ?? null);
-        if (initial.status !== "queued" && initial.status !== "running") return;
+        if (
+          initial.status !== "queued" &&
+          initial.status !== "running" &&
+          initial.status !== "failed"
+        )
+          return;
         await streamTrip(
           tripId,
           (event: AgentEvent) => {
@@ -69,7 +74,7 @@ export function TripPage({ tripId }: { tripId: string }) {
         if (aborter.signal.aborted) return;
         if (error instanceof ApiClientError && error.status === 404) {
           setLoadError(
-            "This trip is no longer available. The planning service may have restarted.",
+            "This trip is no longer available. It may have been deleted or the link may be incorrect.",
           );
           return;
         }
@@ -157,6 +162,9 @@ export function TripPage({ tripId }: { tripId: string }) {
           error={loadError}
           retryAfter={retryAfter}
           offline={offline}
+          developmentDetails={
+            view.terminalEvent?.event_type === "error" ? view.terminalEvent.payload : undefined
+          }
         />
       )}
       {plan && ["completed", "degraded", "over_budget"].includes(status) && (
@@ -347,12 +355,14 @@ export function TerminalStatus({
   error,
   retryAfter,
   offline,
+  developmentDetails,
 }: {
   status: TripStatus;
   plan: FinalPlan | null;
   error?: string | null;
   retryAfter?: string | null;
   offline?: boolean;
+  developmentDetails?: Record<string, unknown>;
 }) {
   if (error || offline)
     return (
@@ -430,7 +440,29 @@ export function TerminalStatus({
         className="rounded-xl border border-error-text bg-error-tint p-6 text-error-text"
       >
         <h2 className="font-serif text-2xl">The planning run could not finish</h2>
-        <p className="mt-2">Try starting a new trip. Provider details are hidden.</p>
+        <p className="mt-2">Try starting a new trip.</p>
+        {process.env.NODE_ENV === "development" && developmentDetails && (
+          <details className="mt-4 rounded-md border border-error-text/40 bg-surface p-3 text-sm text-ink">
+            <summary className="cursor-pointer font-semibold">
+              Technical details (development only)
+            </summary>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]">
+              {(["stage", "exception_class", "error_code", "status_code", "postgres_code"] as const)
+                .filter((key) => {
+                  const value = developmentDetails[key];
+                  return typeof value === "string" || typeof value === "number";
+                })
+                .map((key) => (
+                  <div key={key} className="contents">
+                    <dt className="font-medium">{key.replaceAll("_", " ")}</dt>
+                    <dd className="break-all font-mono text-xs">
+                      {String(developmentDetails[key])}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </details>
+        )}
       </section>
     );
   return null;

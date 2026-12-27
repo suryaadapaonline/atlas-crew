@@ -1,5 +1,11 @@
 import type { components } from "@/lib/api/generated";
-import { ApiClientError, type ApiErrorBody } from "@/lib/api/client";
+import {
+  ApiClientError,
+  fetchWithSession,
+  getApiBaseUrl,
+  type ApiErrorBody,
+  type SessionAuthClient,
+} from "@/lib/api/client";
 
 export type AgentEvent = components["schemas"]["AgentEvent"];
 export interface SSEMessage {
@@ -124,7 +130,7 @@ export async function streamTrip(
   onEvent: (event: AgentEvent) => void,
   options: {
     signal: AbortSignal;
-    getAccessToken?: () => string | null;
+    authClient?: SessionAuthClient;
     fetcher?: typeof fetch;
     apiBaseUrl?: string;
     maxRetries?: number;
@@ -135,11 +141,7 @@ export async function streamTrip(
     ) => void;
   },
 ): Promise<void> {
-  const baseUrl = (
-    options.apiBaseUrl ??
-    process.env.NEXT_PUBLIC_API_BASE_URL ??
-    "http://127.0.0.1:8000"
-  ).replace(/\/$/, "");
+  const baseUrl = options.apiBaseUrl?.replace(/\/$/, "") ?? getApiBaseUrl();
   const fetcher = options.fetcher ?? fetch;
   const maxRetries = Math.max(0, options.maxRetries ?? 5);
   let lastEventId: string | undefined;
@@ -154,12 +156,11 @@ export async function streamTrip(
       );
       const headers = new Headers({ Accept: "text/event-stream" });
       if (lastEventId) headers.set("Last-Event-ID", lastEventId);
-      const token = options.getAccessToken?.();
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-      const response = await fetcher(`${baseUrl}/api/trips/${encodeURIComponent(tripId)}/stream`, {
-        headers,
-        signal: options.signal,
-      });
+      const response = await fetchWithSession(
+        `${baseUrl}/api/trips/${encodeURIComponent(tripId)}/stream`,
+        { headers, signal: options.signal },
+        { authClient: options.authClient, fetcher },
+      );
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
         const apiBody: ApiErrorBody = isApiErrorBody(body)

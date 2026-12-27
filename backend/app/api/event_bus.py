@@ -8,10 +8,11 @@ from app.schemas.events import AgentEvent
 class RunEventBus:
     """In-memory append-only event log for one trip run."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, allow_error_diagnostics: bool = False) -> None:
         self._events: list[AgentEvent] = []
         self._seq = 0
         self._terminal = False
+        self._allow_error_diagnostics = allow_error_diagnostics
         self._condition = asyncio.Condition()
 
     async def publish(self, event: AgentEvent, *, terminal: bool = False) -> AgentEvent:
@@ -25,6 +26,19 @@ class RunEventBus:
                 and event.message.startswith("Remaining-slack activity pass skipped:")
             )
             if event.event_type == "error" or is_raw_slack_failure:
+                error_payload = {
+                    key: value
+                    for key, value in event.payload.items()
+                    if key
+                    in {
+                        "stage",
+                        "exception_class",
+                        "error_code",
+                        "status_code",
+                        "postgres_code",
+                    }
+                    and isinstance(value, (str, int, type(None)))
+                }
                 safe_event = event.model_copy(
                     update={
                         "message": (
@@ -32,7 +46,11 @@ class RunEventBus:
                             if is_raw_slack_failure
                             else "A planning service failed; the plan may be incomplete."
                         ),
-                        "payload": {},
+                        "payload": (
+                            error_payload
+                            if event.event_type == "error" and self._allow_error_diagnostics
+                            else {}
+                        ),
                     }
                 )
             published = safe_event.model_copy(update={"seq": self._seq, "run_seq": self._seq})

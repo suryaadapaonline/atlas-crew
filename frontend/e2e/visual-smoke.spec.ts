@@ -1,11 +1,95 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { createServer, type Server } from "node:http";
+import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const viewports = [360, 768, 1280] as const;
 const modes = ["light", "dark"] as const;
 const screenshotDirectory = path.resolve(process.cwd(), "..", "docs", "screenshots");
 const apiOrigin = "http://127.0.0.1:8000";
+const authOrigin = "http://127.0.0.1:54321";
+test.skip(
+  process.env.E2E_REAL_AUTH === "1",
+  "Use the signed local Auth fixture for visual coverage.",
+);
+const authUser = {
+  id: "c1111111-1111-4111-8111-111111111111",
+  aud: "authenticated",
+  role: "authenticated",
+  email: "atlas.test@example.com",
+  app_metadata: { provider: "email", providers: ["email"] },
+  user_metadata: {},
+  identities: [],
+  created_at: "2026-12-01T00:00:00.000Z",
+};
+
+let authServer: Server;
+let privateKeyPem: string;
+let publicJwk: Record<string, unknown>;
+
+test.beforeAll(async () => {
+  const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  privateKeyPem = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  publicJwk = {
+    ...(pair.publicKey.export({ format: "jwk" }) as Record<string, unknown>),
+    kid: "atlas-visual-test-key",
+    alg: "RS256",
+    use: "sig",
+  };
+  authServer = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", authOrigin);
+    response.setHeader("Access-Control-Allow-Origin", "*");
+    response.setHeader(
+      "Access-Control-Allow-Headers",
+      "apikey, authorization, content-type, x-client-info",
+    );
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    if (request.method === "OPTIONS") {
+      response.writeHead(204).end();
+      return;
+    }
+    if (url.pathname.endsWith("/.well-known/jwks.json")) {
+      response
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ keys: [publicJwk] }));
+      return;
+    }
+    if (url.pathname.endsWith("/token") && request.method === "POST") {
+      const accessToken = createVisualJwt(privateKeyPem);
+      response.writeHead(200, { "Content-Type": "application/json" }).end(
+        JSON.stringify({
+          access_token: accessToken,
+          token_type: "bearer",
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          refresh_token: "visual-test-refresh-token",
+          user: authUser,
+        }),
+      );
+      return;
+    }
+    if (url.pathname.endsWith("/user") && request.method === "GET") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(authUser));
+      return;
+    }
+    if (url.pathname.endsWith("/logout") && request.method === "POST") {
+      response.writeHead(204).end();
+      return;
+    }
+    response
+      .writeHead(404, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ message: "not found" }));
+  });
+  await new Promise<void>((resolve) => authServer.listen(54321, "127.0.0.1", resolve));
+});
+
+test.afterAll(async () => {
+  if (!authServer?.listening) return;
+  await new Promise<void>((resolve, reject) =>
+    authServer.close((error) => (error ? reject(error) : resolve())),
+  );
+});
 
 test("landing, planner, live trip and finished plan fit at all supported sizes and themes", async ({
   browser,
@@ -20,12 +104,12 @@ test("landing, planner, live trip and finished plan fit at all supported sizes a
         window.localStorage.setItem("atlas-theme", savedTheme);
       }, theme);
       const page = await context.newPage();
-      const hydrationErrors: string[] = [];
+      let dashboardMode: "empty" | "populated" = "empty";
+      const consoleErrors: string[] = [];
       page.on("console", (message) => {
-        if (message.type() === "error" && /hydration|server-rendered/i.test(message.text())) {
-          hydrationErrors.push(message.text());
-        }
+        if (message.type() === "error") consoleErrors.push(message.text());
       });
+      page.on("pageerror", (error) => consoleErrors.push(error.message));
 
       await page.goto("/");
       await expect(
@@ -36,6 +120,43 @@ test("landing, planner, live trip and finished plan fit at all supported sizes a
       ).toBeVisible();
       await assertNoHorizontalOverflow(page);
       await saveScreenshot(page, `${theme}-${width}-landing.png`);
+
+      await page.goto("/login");
+      await expect(page.getByRole("heading", { name: "Log in to Atlas Crew" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await saveScreenshot(page, `${theme}-${width}-login.png`);
+
+      await page.goto("/signup");
+      await expect(page.getByRole("heading", { name: "Create an account" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await saveScreenshot(page, `${theme}-${width}-signup.png`);
+
+      await page.goto("/dev/styleguide");
+      await expect(page.getByRole("heading", { name: "Atlas Crew styleguide" })).toBeVisible();
+
+      await installTripMocks(context, () => dashboardMode);
+      await page.goto("/trips");
+      await expect(page).toHaveURL(/\/login\?next=/);
+      await page.getByLabel("Email").fill(authUser.email);
+      await page.getByLabel("Password").fill("Visual-test-password-42");
+      await page.getByRole("button", { name: "Log in" }).click();
+      await expect(page).toHaveURL(/\/trips$/);
+      await expect(
+        page.getByRole("heading", { name: /journal starts with a destination/i }),
+      ).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await saveScreenshot(page, `${theme}-${width}-dashboard-empty.png`);
+
+      dashboardMode = "populated";
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "Goa" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await saveScreenshot(page, `${theme}-${width}-dashboard-populated.png`);
+      await page.getByRole("button", { name: "Delete trip to Goa" }).click();
+      await expect(page.getByRole("dialog", { name: "Delete this saved trip?" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await saveScreenshot(page, `${theme}-${width}-delete-dialog.png`);
+      await page.getByRole("button", { name: "Keep trip" }).click();
 
       await page.goto("/trips/new");
       await expect(
@@ -65,7 +186,6 @@ test("landing, planner, live trip and finished plan fit at all supported sizes a
       expect(amountBox?.width).toBeGreaterThanOrEqual(160);
       await saveScreenshot(page, `${theme}-${width}-planner.png`);
 
-      await installTripMocks(context);
       await page.goto("/trips/live");
       await expect(page.getByText("Flight specialist")).toBeVisible();
       await expect(page.getByText("₹12,000.00", { exact: false }).first()).toBeVisible();
@@ -77,7 +197,8 @@ test("landing, planner, live trip and finished plan fit at all supported sizes a
       await expect(page.getByText("Demo data").first()).toBeVisible();
       await assertNoHorizontalOverflow(page);
       await saveScreenshot(page, `${theme}-${width}-finished-plan.png`);
-      expect(hydrationErrors, `${theme} theme at ${width}px`).toEqual([]);
+      await assertNoNextErrorOverlay(page);
+      expect(consoleErrors, `${theme} theme at ${width}px`).toEqual([]);
       await context.close();
     }
   }
@@ -94,6 +215,16 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(dimensions.viewport);
 }
 
+async function assertNoNextErrorOverlay(page: Page): Promise<void> {
+  const visible = await page.locator("nextjs-portal").evaluateAll((portals) =>
+    portals.some((portal) => {
+      const root = (portal as HTMLElement).shadowRoot;
+      return Boolean(root?.querySelector("[data-nextjs-dialog]"));
+    }),
+  );
+  expect(visible, "Next.js error overlay should not be visible").toBe(false);
+}
+
 async function saveScreenshot(page: Page, name: string): Promise<void> {
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   await page.mouse.move(-1, -1);
@@ -104,10 +235,29 @@ async function saveScreenshot(page: Page, name: string): Promise<void> {
   });
 }
 
-async function installTripMocks(context: BrowserContext): Promise<void> {
-  await context.route(`${apiOrigin}/api/trips/**`, async (route) => {
+async function installTripMocks(
+  context: BrowserContext,
+  dashboardMode: () => "empty" | "populated",
+): Promise<void> {
+  await context.route(`${apiOrigin}/api/trips**`, async (route) => {
     const url = new URL(route.request().url());
     const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" };
+    if (url.pathname === "/api/trips" && route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({
+          items: dashboardMode() === "populated" ? [savedTrip] : [],
+          offset: 0,
+          limit: 12,
+        }),
+      });
+      return;
+    }
+    if (url.pathname === "/api/trips/saved-1" && route.request().method() === "DELETE") {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
     if (url.pathname === "/api/trips/live/stream") {
       const event = (
         seq: number,
@@ -187,6 +337,42 @@ async function installTripMocks(context: BrowserContext): Promise<void> {
     });
   });
 }
+
+function createVisualJwt(privateKey: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "RS256", kid: "atlas-visual-test-key", typ: "JWT" });
+  const payload = encode({
+    iss: `${authOrigin}/auth/v1`,
+    aud: "authenticated",
+    role: "authenticated",
+    sub: authUser.id,
+    email: authUser.email,
+    iat: now,
+    exp: now + 3600,
+    session_id: "c2222222-2222-4222-8222-222222222222",
+    app_metadata: authUser.app_metadata,
+    user_metadata: authUser.user_metadata,
+  });
+  const input = `${header}.${payload}`;
+  const signature = sign("RSA-SHA256", Buffer.from(input), createPrivateKey(privateKey)).toString(
+    "base64url",
+  );
+  return `${input}.${signature}`;
+}
+
+const savedTrip = {
+  trip_id: "saved-1",
+  origin: "Bengaluru",
+  destination: "Goa",
+  start_date: "2027-01-10",
+  end_date: "2027-01-14",
+  status: "completed",
+  budget_minor: 2_900_000,
+  total_cost_minor: 2_750_000,
+  currency: "INR",
+  created_at: "2026-12-25T12:00:00Z",
+};
 
 const finishedPlan = {
   trip_id: "finished",

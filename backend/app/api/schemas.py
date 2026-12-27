@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.schemas.plan import FinalPlan
+from app.schemas.trip_request import CurrencyCode
 
 RunStatus = Literal[
     "queued",
@@ -44,6 +45,7 @@ class TripListItem(BaseModel):
     end_date: date
     status: RunStatus
     budget_minor: int
+    currency: CurrencyCode
     total_cost_minor: int | None = None
     created_at: datetime | None = None
 

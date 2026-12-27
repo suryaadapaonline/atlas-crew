@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ApiClientError } from "@/lib/api/client";
 import { SSEParser, streamTrip } from "@/lib/api/sse";
+import type { SessionAuthClient } from "@/lib/api/client";
+
+const authClient: SessionAuthClient = {
+  auth: {
+    getSession: async () => ({ data: { session: { access_token: "test-token" } } }),
+    refreshSession: async () => ({ data: { session: { access_token: "refreshed-token" } } }),
+    signOut: async () => undefined,
+  },
+};
 
 describe("SSEParser", () => {
   it("parses chunked frames, event IDs, multiline data, and comments", () => {
@@ -46,6 +55,7 @@ describe("streamTrip stop and retry behavior", () => {
     await streamTrip("trip-1", () => undefined, {
       signal: controller.signal,
       fetcher,
+      authClient,
       apiBaseUrl: "http://test",
     });
 
@@ -69,6 +79,7 @@ describe("streamTrip stop and retry behavior", () => {
       streamTrip("trip-1", () => undefined, {
         signal: new AbortController().signal,
         fetcher,
+        authClient,
         apiBaseUrl: "http://test",
         retryDelay: () => 0,
       }),
@@ -90,6 +101,7 @@ describe("streamTrip stop and retry behavior", () => {
       streamTrip("trip-1", () => undefined, {
         signal: new AbortController().signal,
         fetcher,
+        authClient,
         apiBaseUrl: "http://test",
         maxRetries: 2,
         retryDelay: () => 0,

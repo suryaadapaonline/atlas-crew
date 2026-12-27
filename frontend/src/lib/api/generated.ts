@@ -31,7 +31,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List Trips
+     * @description List the caller's trips using user-scoped database access.
+     */
+    get: operations["list_trips_api_trips_get"];
     put?: never;
     /**
      * Create Trip
@@ -78,7 +82,11 @@ export interface paths {
     get: operations["get_trip_api_trips__trip_id__get"];
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Delete Trip
+     * @description Delete a caller-owned trip; inaccessible ids are indistinguishable from missing ids.
+     */
+    delete: operations["delete_trip_api_trips__trip_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -476,6 +484,53 @@ export interface components {
        */
       source: string;
     };
+    /** TripListItem */
+    TripListItem: {
+      /** Trip Id */
+      trip_id: string;
+      /** Title */
+      title?: string | null;
+      /** Origin */
+      origin: string;
+      /** Destination */
+      destination: string;
+      /**
+       * Start Date
+       * Format: date
+       */
+      start_date: string;
+      /**
+       * End Date
+       * Format: date
+       */
+      end_date: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status:
+        "queued" | "running" | "completed" | "infeasible" | "over_budget" | "degraded" | "failed";
+      /** Budget Minor */
+      budget_minor: number;
+      /**
+       * Currency
+       * @enum {string}
+       */
+      currency: "INR" | "USD" | "EUR" | "GBP" | "JPY";
+      /** Total Cost Minor */
+      total_cost_minor?: number | null;
+      /** Created At */
+      created_at?: string | null;
+    };
+    /** TripListResponse */
+    TripListResponse: {
+      /** Items */
+      items: components["schemas"]["TripListItem"][];
+      /** Offset */
+      offset: number;
+      /** Limit */
+      limit: number;
+    };
     /**
      * TripPreferences
      * @description User travel preferences guiding specialist agent selection.
@@ -655,6 +710,38 @@ export interface operations {
       };
     };
   };
+  list_trips_api_trips_get: {
+    parameters: {
+      query?: {
+        offset?: number;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TripListResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   create_trip_api_trips_post: {
     parameters: {
       query?: never;
@@ -769,6 +856,35 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ApiErrorResponse"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_trip_api_trips__trip_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        trip_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

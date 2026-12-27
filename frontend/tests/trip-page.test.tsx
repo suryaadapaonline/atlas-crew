@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FinishedPlan, TerminalStatus } from "@/components/trip-page";
 import { initialTripViewState, reduceEvents } from "@/lib/events";
 import { terminalEventFixtures } from "./fixtures/terminal-events";
@@ -60,5 +60,33 @@ describe("trip terminal page states", () => {
       createElement(TerminalStatus, { status: "running", plan: null, offline: true }),
     );
     expect(markup).toContain("You are offline");
+  });
+
+  it("shows sanitized technical details only in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const developmentMarkup = renderToStaticMarkup(
+      createElement(TerminalStatus, {
+        status: "failed",
+        plan: null,
+        developmentDetails: {
+          stage: "persist_agent_logs",
+          exception_class: "SupabasePersistenceError",
+          error_code: "42501",
+        },
+      }),
+    );
+    expect(developmentMarkup).toContain("Technical details (development only)");
+    expect(developmentMarkup).toContain("persist_agent_logs");
+    vi.unstubAllEnvs();
+
+    const productionMarkup = renderToStaticMarkup(
+      createElement(TerminalStatus, {
+        status: "failed",
+        plan: null,
+        developmentDetails: { stage: "persist_agent_logs" },
+      }),
+    );
+    expect(productionMarkup).not.toContain("Technical details (development only)");
+    expect(productionMarkup).not.toContain("persist_agent_logs");
   });
 });

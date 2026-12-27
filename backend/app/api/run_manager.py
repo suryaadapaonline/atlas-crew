@@ -1,7 +1,9 @@
 """Background graph execution and in-memory per-run event/replay management."""
 
 import asyncio
+import logging
 import math
+import re
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -16,7 +18,12 @@ from app.llm.client import LLMClient
 from app.llm.fake import FakeLLM
 from app.llm.gemini import GeminiClient
 from app.providers.registry import ProviderBundle, get_providers
-from app.repositories.trips import InMemoryTripRepository, TripRecord, TripRepository
+from app.repositories.trips import (
+    InMemoryTripRepository,
+    SupabasePersistenceError,
+    TripRecord,
+    TripRepository,
+)
 from app.schemas.events import AgentEvent
 from app.schemas.plan import FinalPlan
 from app.schemas.trip_request import TripRequest
@@ -24,6 +31,58 @@ from app.schemas.trip_request import TripRequest
 LLMFactory = Callable[[Settings], LLMClient]
 ProviderFactory = Callable[[Settings], ProviderBundle]
 GraphFactory = Callable[..., CompiledStateGraph]
+logger = logging.getLogger(__name__)
+
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)\b(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)\b"
+    r"([\s\"']*[:=][\s\"']*)(?:bearer\s+)?([^\s,;\"']+)"
+)
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+_SUPABASE_KEY = re.compile(r"\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+\b")
+_BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]+=*")
+
+
+def _safe_error_text(value: object | None) -> str | None:
+    if value is None:
+        return None
+    text = str(value)[:1000]
+    text = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", text)
+    text = _JWT.sub("[REDACTED_JWT]", text)
+    text = _BEARER.sub("Bearer [REDACTED]", text)
+    return _SUPABASE_KEY.sub("[REDACTED_SUPABASE_KEY]", text)
+
+
+def _stage_error(stage: str, error: Exception) -> dict[str, object | None]:
+    if isinstance(error, SupabasePersistenceError):
+        status_code = error.status_code
+        postgres_code = _safe_error_text(error.code)
+        message = _safe_error_text(error.message)
+        details = _safe_error_text(error.details)
+        hint = _safe_error_text(error.hint)
+        error_code = postgres_code or (f"http_{status_code}" if status_code else type(error).__name__)
+    else:
+        status_code = getattr(getattr(error, "response", None), "status_code", None)
+        postgres_code = None
+        message = _safe_error_text(str(error)) or type(error).__name__
+        details = None
+        hint = None
+        error_code = f"http_{status_code}" if status_code else type(error).__name__
+    return {
+        "stage": stage,
+        "exception_class": type(error).__name__,
+        "status_code": status_code,
+        "postgres_code": postgres_code,
+        "error_code": error_code,
+        "message": message,
+        "details": details,
+        "hint": hint,
+    }
+
+
+def _log_stage_failure(stage: str, error: Exception) -> dict[str, object | None]:
+    context = _stage_error(stage, error)
+    logger.error("Trip background stage failed: %s", context)
+    return context
 
 
 class RunLimitError(Exception):
@@ -85,7 +144,13 @@ class TripRunManager:
                 prior = entry[0] if entry else None
                 if prior is not None:
                     return prior, False
-                persisted = await asyncio.to_thread(repository.find_idempotent, user_id, idempotency_key)
+                try:
+                    persisted = await asyncio.to_thread(
+                        repository.find_idempotent, user_id, idempotency_key
+                    )
+                except Exception as exc:
+                    _log_stage_failure("find_idempotent_trip", exc)
+                    raise RunLimitError(1, code="persistence_unavailable") from exc
                 if persisted is not None:
                     self._idempotency[idem] = (persisted, None)
                     return persisted, False
@@ -111,10 +176,15 @@ class TripRunManager:
             requested_trip_id = record.trip_id
             try:
                 await asyncio.to_thread(repository.create, record)
-            except RuntimeError as exc:
+            except Exception as exc:
+                _log_stage_failure("create_trip", exc)
                 raise RunLimitError(1, code="persistence_unavailable") from exc
             if record.trip_id != requested_trip_id:
-                original = await asyncio.to_thread(repository.get, record.trip_id)
+                try:
+                    original = await asyncio.to_thread(repository.get, record.trip_id)
+                except Exception as exc:
+                    _log_stage_failure("load_idempotent_trip", exc)
+                    raise RunLimitError(1, code="persistence_unavailable") from exc
                 if original is None:
                     raise RunLimitError(1, code="persistence_unavailable")
                 return original, False
@@ -122,7 +192,9 @@ class TripRunManager:
             self._local_records[trip_id] = record
             if idempotency_key:
                 self._idempotency[(user_id, idempotency_key)] = (record, None)
-            self.events[trip_id] = RunEventBus()
+            self.events[trip_id] = RunEventBus(
+                allow_error_diagnostics=self.settings.app_env == "development"
+            )
             self._active_runs += 1
             task = asyncio.create_task(
                 self._execute(record, repository), name=f"trip-run-{trip_id}"
@@ -152,12 +224,14 @@ class TripRunManager:
             "events": [],
             "errors": [],
         }
+        stage = "graph_setup"
         try:
             persisted_events: list[dict] = []
             record.status = "running"
             try:
                 await asyncio.to_thread(repository.update, record.trip_id, status="running")
-            except Exception:  # noqa: BLE001 - the graph must still run after a storage failure.
+            except Exception as exc:  # noqa: BLE001 - storage failure must not stop planning.
+                _log_stage_failure("status_running", exc)
                 self._persistence_failed.add(record.trip_id)
             llm = await asyncio.to_thread(self.llm_factory, self.settings)
             providers = await asyncio.to_thread(self.providers_factory, self.settings)
@@ -170,6 +244,7 @@ class TripRunManager:
             )
             final_plan: FinalPlan | None = None
             terminal_event: AgentEvent | None = None
+            stage = "graph_run"
             async for update in graph.astream(
                 initial_state,
                 stream_mode="updates",
@@ -195,6 +270,53 @@ class TripRunManager:
 
             if final_plan is None:
                 raise RuntimeError("Graph completed without a final plan.")
+            record.status = final_plan.status
+            record.final_plan = final_plan
+
+            persistence_failures: list[dict[str, object | None]] = []
+            for failed_stage, operation in (
+                ("persist_final_plan", lambda: repository.persist_plan(record.trip_id, final_plan)),
+                (
+                    "persist_itinerary_items",
+                    lambda: repository.persist_itinerary_items(record.trip_id, final_plan),
+                ),
+                ("status_update", lambda: repository.update(record.trip_id, status=final_plan.status)),
+            ):
+                try:
+                    await asyncio.to_thread(operation)
+                except Exception as exc:  # noqa: BLE001 - plan remains usable from local state.
+                    persistence_failures.append(_log_stage_failure(failed_stage, exc))
+                    self._persistence_failed.add(record.trip_id)
+
+            warning_events: list[AgentEvent] = []
+            if persistence_failures:
+                warning = (
+                    "The plan finished, but part of the trip could not be saved. "
+                    "It may be unavailable after the server restarts."
+                )
+                final_plan = self._with_warning(final_plan, warning)
+                record.final_plan = final_plan
+                warning_events.append(
+                    AgentEvent(
+                        trip_id=record.trip_id,
+                        run_seq=0,
+                        agent="system",
+                        event_type="warning",
+                        message=warning,
+                    )
+                )
+                self._local_records[record.trip_id] = record
+                try:
+                    await asyncio.to_thread(repository.persist_plan, record.trip_id, final_plan)
+                except Exception as exc:  # noqa: BLE001 - warning plan is still retained locally.
+                    _log_stage_failure("persist_plan_with_warning", exc)
+
+            for warning_event in warning_events:
+                published_warning = await bus.publish(warning_event)
+                persisted_events.append(
+                    published_warning.model_dump(mode="json") | {"user_id": record.user_id}
+                )
+
             done_event = terminal_event or AgentEvent(
                 trip_id=record.trip_id,
                 run_seq=bus.latest_seq + 1,
@@ -211,18 +333,20 @@ class TripRunManager:
             ]
             try:
                 await asyncio.to_thread(
-                    repository.update,
-                    record.trip_id,
-                    status=final_plan.status,
-                    final_plan=final_plan,
-                )
-                await asyncio.to_thread(
                     repository.persist_events, record.trip_id, complete_event_batch
                 )
-            except Exception:  # noqa: BLE001 - persistence failure is reported to the live caller.
+            except Exception as exc:  # noqa: BLE001 - event storage is non-blocking to planning.
+                _log_stage_failure("persist_agent_logs", exc)
                 self._persistence_failed.add(record.trip_id)
-                warning = "This trip could not be fully saved; it may be unavailable after the server restarts."
-                await bus.publish(
+                warning = "The plan finished, but its live history could not be fully saved."
+                final_plan = self._with_warning(final_plan, warning)
+                record.final_plan = final_plan
+                self._local_records[record.trip_id] = record
+                try:
+                    await asyncio.to_thread(repository.persist_plan, record.trip_id, final_plan)
+                except Exception as persist_exc:  # noqa: BLE001 - local warning remains available.
+                    _log_stage_failure("persist_plan_with_warning", persist_exc)
+                published_warning = await bus.publish(
                     AgentEvent(
                         trip_id=record.trip_id,
                         run_seq=0,
@@ -231,37 +355,43 @@ class TripRunManager:
                         message=warning,
                     )
                 )
-                final_plan = final_plan.model_copy(
-                    update={"warnings": list(dict.fromkeys([*final_plan.warnings, warning]))}
-                )
-                record.status = final_plan.status
-                record.final_plan = final_plan
-                try:
-                    await asyncio.to_thread(
-                        repository.update,
-                        record.trip_id,
-                        status=final_plan.status,
-                        final_plan=final_plan,
-                    )
-                except Exception:  # noqa: BLE001 - best effort after primary failure.
-                    self.repository.update(
-                        record.trip_id, status=final_plan.status, final_plan=final_plan
-                    )
-            else:
-                record.status = final_plan.status
-                record.final_plan = final_plan
-            if not bus.terminal:
                 done_event = done_event.model_copy(
                     update={"seq": bus.latest_seq + 1, "run_seq": bus.latest_seq + 1}
                 )
                 await bus.publish(done_event)
-        except Exception:  # noqa: BLE001 - sanitize every graph/SDK failure at the API boundary.
+                # Best effort to preserve the terminal replay even if the larger batch failed.
+                try:
+                    await asyncio.to_thread(
+                        repository.persist_events,
+                        record.trip_id,
+                        [
+                            published_warning.model_dump(mode="json") | {"user_id": record.user_id},
+                            done_event.model_dump(mode="json") | {"user_id": record.user_id},
+                        ],
+                    )
+                except Exception as terminal_exc:  # noqa: BLE001 - already visible in live state.
+                    _log_stage_failure("persist_agent_logs_terminal_retry", terminal_exc)
+            else:
+                if not bus.terminal:
+                    await bus.publish(done_event)
+        except Exception as exc:  # noqa: BLE001 - sanitize every graph/SDK failure at the API boundary.
+            failure = _log_stage_failure(stage, exc)
             record.status = "failed"
             try:
                 await asyncio.to_thread(repository.update, record.trip_id, status="failed")
-            except Exception:  # noqa: BLE001 - the run failure remains visible on its event stream.
+            except Exception as persist_exc:  # noqa: BLE001 - failure status remains locally visible.
+                _log_stage_failure("status_failed", persist_exc)
                 self._persistence_failed.add(record.trip_id)
             if not bus.terminal:
+                diagnostic_payload: dict[str, object] = {}
+                if self.settings.app_env == "development":
+                    diagnostic_payload = {
+                        "stage": failure["stage"],
+                        "exception_class": failure["exception_class"],
+                        "error_code": failure["error_code"],
+                        "status_code": failure["status_code"],
+                        "postgres_code": failure["postgres_code"],
+                    }
                 published = await bus.publish(
                     AgentEvent(
                         trip_id=record.trip_id,
@@ -269,6 +399,7 @@ class TripRunManager:
                         agent="system",
                         event_type="error",
                         message="A planning service failed; the plan could not be completed.",
+                        payload=diagnostic_payload,
                     ),
                     terminal=True,
                 )
@@ -278,7 +409,8 @@ class TripRunManager:
                         record.trip_id,
                         [published.model_dump(mode="json") | {"user_id": record.user_id}],
                     )
-                except Exception:  # noqa: BLE001 - the terminal event remains in the live buffer.
+                except Exception as persist_exc:  # noqa: BLE001 - event remains in the live buffer.
+                    _log_stage_failure("persist_agent_logs_error_event", persist_exc)
                     self._persistence_failed.add(record.trip_id)
         finally:
             await bus.finish()
@@ -291,6 +423,12 @@ class TripRunManager:
                     self._idempotency[(record.user_id, record.idempotency_key)] = (
                         record, now + self.settings.api_run_ttl_seconds
                     )
+
+    @staticmethod
+    def _with_warning(plan: FinalPlan, warning: str) -> FinalPlan:
+        return plan.model_copy(
+            update={"warnings": list(dict.fromkeys([*plan.warnings, warning]))}
+        )
 
     async def evict_stale(self) -> None:
         async with self._lock:

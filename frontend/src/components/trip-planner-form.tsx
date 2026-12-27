@@ -3,6 +3,7 @@
 import {
   cloneElement,
   isValidElement,
+  useEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { createTrip } from "@/lib/api/client";
+import { createTrip, describeApiFailure } from "@/lib/api/client";
 import {
   toTripRequest,
   validateTripForm,
@@ -46,12 +47,18 @@ function localToday(): string {
 
 export function TripPlannerForm() {
   const router = useRouter();
+  const [today, setToday] = useState("");
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<TripFormErrors>({});
   const [interestDraft, setInterestDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const idempotency = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  useEffect(() => {
+    const todayTimer = window.setTimeout(() => setToday(localToday()), 0);
+    return () => window.clearTimeout(todayTimer);
+  }, []);
 
   function update<K extends TripFormField>(field: K, value: TripFormValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -85,9 +92,7 @@ export function TripPlannerForm() {
       const result = await createTrip(request, { idempotencyKey: idempotency.current.key });
       router.push(`/trips/${encodeURIComponent(result.trip_id)}`);
     } catch (error) {
-      setRequestError(
-        error instanceof Error ? error.message : "The planner could not start. Try again.",
-      );
+      setRequestError(describeApiFailure(error));
     } finally {
       setSubmitting(false);
     }
@@ -125,6 +130,7 @@ export function TripPlannerForm() {
           <input
             id="startDate"
             type="date"
+            min={today || undefined}
             className={inputClass}
             value={values.startDate}
             onChange={(e) => update("startDate", e.target.value)}

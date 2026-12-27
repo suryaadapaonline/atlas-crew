@@ -11,6 +11,30 @@ from app.schemas.plan import FinalPlan
 from app.schemas.trip_request import TripRequest
 
 
+class SupabasePersistenceError(RuntimeError):
+    """Safe structured description of an HTTP or PostgREST write failure."""
+
+    def __init__(
+        self,
+        *,
+        status_code: int | None = None,
+        code: str | None = None,
+        message: str | None = None,
+        details: str | None = None,
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message or "Supabase persistence request failed.")
+        self.status_code = status_code
+        self.code = code
+        self.message = message or "Supabase persistence request failed."
+        self.details = details
+        self.hint = hint
+
+
+def _optional_text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 @dataclass
 class TripRecord:
     """Run metadata stored behind the repository interface."""
@@ -42,6 +66,10 @@ class TripRepository(Protocol):
         status: str | None = None,
         final_plan: FinalPlan | None = None,
     ) -> TripRecord | None: ...
+
+    def persist_plan(self, trip_id: str, final_plan: FinalPlan) -> None: ...
+
+    def persist_itinerary_items(self, trip_id: str, final_plan: FinalPlan) -> None: ...
 
     def for_access_token(self, token: str) -> "TripRepository": ...
 
@@ -81,6 +109,7 @@ class InMemoryTripRepository:
                     "end_date": record.request.end_date,
                     "status": record.status,
                     "budget_minor": record.request.budget_minor,
+                    "currency": record.request.currency,
                     "total_cost_minor": (
                         record.final_plan.budget_report.total_minor
                         if record.final_plan and record.final_plan.budget_report
@@ -134,6 +163,12 @@ class InMemoryTripRepository:
                 record.final_plan = final_plan
             return record
 
+    def persist_plan(self, trip_id: str, final_plan: FinalPlan) -> None:
+        self.update(trip_id, final_plan=final_plan)
+
+    def persist_itinerary_items(self, trip_id: str, final_plan: FinalPlan) -> None:
+        del trip_id, final_plan
+
 
 class SupabaseTripRepository:
     """Supabase REST adapter using only anon key + the caller's access JWT."""
@@ -174,9 +209,23 @@ class SupabaseTripRepository:
                 timeout=10.0,
             )
         except httpx.HTTPError as exc:
-            raise RuntimeError("Supabase persistence request failed.") from exc
+            raise SupabasePersistenceError(
+                message="Supabase persistence HTTP request failed.",
+            ) from exc
         if response.is_error:
-            raise RuntimeError("Supabase rejected a persistence request.")
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            raise SupabasePersistenceError(
+                status_code=response.status_code,
+                code=_optional_text(body.get("code")),
+                message=_optional_text(body.get("message")) or "Supabase rejected a persistence request.",
+                details=_optional_text(body.get("details")),
+                hint=_optional_text(body.get("hint")),
+            )
         return response.json() if response.content else None
 
     @staticmethod
@@ -260,7 +309,7 @@ class SupabaseTripRepository:
         rows = self._request(
             "GET", "trips",
             params={
-                "select": "id,title,origin,destination,start_date,end_date,status,budget_minor,total_cost_minor,created_at",
+                "select": "id,title,origin,destination,start_date,end_date,status,budget_minor,currency,total_cost_minor,created_at",
                 "user_id": f"eq.{user_id}",
                 "order": "created_at.desc",
                 "offset": str(offset),
@@ -288,15 +337,37 @@ class SupabaseTripRepository:
         if changes:
             self._request("PATCH", "trips", params={"id": f"eq.{self._uuid(trip_id)}"}, json=changes)
         if final_plan is not None:
-            existing = self.get(trip_id)
-            if existing is None:
-                return None
-            uuid_id = self._uuid(trip_id)
-            self._request("DELETE", "itinerary_items", params={"trip_id": f"eq.{uuid_id}"})
-            items = self._itinerary_rows(uuid_id, existing.user_id, final_plan)
-            if items:
-                self._request("POST", "itinerary_items", json=items, prefer="return=minimal")
+            self.persist_itinerary_items(trip_id, final_plan)
         return self.get(trip_id)
+
+    def persist_plan(self, trip_id: str, final_plan: FinalPlan) -> None:
+        self._request(
+            "PATCH",
+            "trips",
+            params={"id": f"eq.{self._uuid(trip_id)}"},
+            json={
+                "final_plan": final_plan.model_dump(mode="json"),
+                "revision_count": final_plan.revision_count,
+                "total_cost_minor": (
+                    final_plan.budget_report.total_minor if final_plan.budget_report else None
+                ),
+            },
+            prefer="return=minimal",
+        )
+
+    def persist_itinerary_items(self, trip_id: str, final_plan: FinalPlan) -> None:
+        existing = self.get(trip_id)
+        if existing is None:
+            raise SupabasePersistenceError(
+                status_code=404,
+                code="trip_not_found",
+                message="The owned trip row was not found while saving itinerary items.",
+            )
+        uuid_id = self._uuid(trip_id)
+        self._request("DELETE", "itinerary_items", params={"trip_id": f"eq.{uuid_id}"})
+        items = self._itinerary_rows(uuid_id, existing.user_id, final_plan)
+        if items:
+            self._request("POST", "itinerary_items", json=items, prefer="return=minimal")
 
     @staticmethod
     def _itinerary_rows(trip_id: str, user_id: str, plan: FinalPlan) -> list[dict[str, Any]]:
@@ -345,7 +416,13 @@ class SupabaseTripRepository:
             }
             for event in events
         ]
-        self._request("POST", "agent_logs", json=rows, prefer="return=minimal")
+        self._request(
+            "POST",
+            "agent_logs",
+            params={"on_conflict": "trip_id,seq"},
+            json=rows,
+            prefer="resolution=ignore-duplicates,return=minimal",
+        )
 
     def get_events(self, trip_id: str, after_seq: int) -> list[dict[str, Any]]:
         rows = self._request(

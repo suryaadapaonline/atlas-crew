@@ -1,19 +1,23 @@
 """Offline API, background-run, and SSE integration tests."""
 
 import json
+import logging
 import time
 from datetime import date, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import CurrentUser, get_current_user
 from app.api.routes import default_rate_limit_key
+from app.api.run_manager import _log_stage_failure
 from app.config import Settings
 from app.llm.fake import FakeLLM
 from app.main import create_app
 from app.providers.base import ProviderError
 from app.providers.mock.adapters import MockFlightProvider
 from app.providers.registry import ProviderBundle, get_providers
+from app.repositories.trips import InMemoryTripRepository, SupabasePersistenceError
 from app.schemas.trip_request import TripPreferences
 
 
@@ -143,6 +147,21 @@ def test_protected_api_requires_a_valid_bearer_token() -> None:
     assert response.json()["error"]["code"] == "unauthorized"
 
 
+def test_cors_allows_authorization_and_frontend_origin() -> None:
+    app = create_app(_settings(api_cors_origins=["http://localhost:3000"]))
+    response = TestClient(app).options(
+        "/api/trips",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,idempotency-key",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
 def test_list_and_delete_trips_are_user_scoped() -> None:
     app = _test_app(_settings())
     with TestClient(app) as client:
@@ -151,6 +170,7 @@ def test_list_and_delete_trips_are_user_scoped() -> None:
         listed = client.get("/api/trips?offset=0&limit=10")
         assert listed.status_code == 200
         assert [item["trip_id"] for item in listed.json()["items"]] == [trip_id]
+        assert listed.json()["items"][0]["currency"] == "INR"
         app.dependency_overrides[get_current_user] = lambda: CurrentUser(
             user_id="other-user", access_token="other-token", expires_at=4_000_000_000
         )
@@ -339,17 +359,96 @@ def test_unexpected_run_exception_is_sanitized_terminal_error_and_failed_status(
         result = client.get(f"/api/trips/{trip_id}").json()
         assert "event: error\n" in stream.text
         assert "private secret detail" not in stream.text
+        error_event = next(
+            json.loads(line.removeprefix("data: "))
+            for line in stream.text.splitlines()
+            if line.startswith("data: ") and '"event_type":"error"' in line
+        )
+        assert error_event["payload"] == {
+            "stage": "graph_setup",
+            "exception_class": "RuntimeError",
+            "error_code": "RuntimeError",
+            "status_code": None,
+            "postgres_code": None,
+        }
         assert result["status"] == "failed"
         assert not client.app.state.run_manager._tasks
 
 
-def test_persistence_failure_keeps_graph_completed_and_warns_user() -> None:
-    from app.repositories.trips import InMemoryTripRepository
+def test_production_error_event_omits_development_diagnostics() -> None:
+    def broken_factory(_settings: Settings):
+        raise RuntimeError("provider internals")
 
+    with TestClient(
+        _test_app(_settings(app_env="production"), llm_factory=broken_factory)
+    ) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        stream = client.get(f"/api/trips/{trip_id}/stream")
+        error_event = next(
+            json.loads(line.removeprefix("data: "))
+            for line in stream.text.splitlines()
+            if line.startswith("data: ") and '"event_type":"error"' in line
+        )
+        assert error_event["payload"] == {}
+        assert "provider internals" not in stream.text
+
+
+def test_stage_logger_records_postgrest_fields_and_redacts_credentials(caplog) -> None:
+    caplog.set_level(logging.ERROR, logger="app.api.run_manager")
+    error = SupabasePersistenceError(
+        status_code=401,
+        code="PGRST301",
+        message="Authorization: Bearer abc.def.ghi was rejected",
+        details="token=raw-user-token",
+        hint="secret=raw-secret",
+    )
+
+    context = _log_stage_failure("persist_agent_logs", error)
+
+    assert context["stage"] == "persist_agent_logs"
+    assert context["exception_class"] == "SupabasePersistenceError"
+    assert context["status_code"] == 401
+    assert context["postgres_code"] == "PGRST301"
+    assert "Authorization:" in caplog.text
+    assert "[REDACTED]" in caplog.text
+    assert "raw-user-token" not in caplog.text
+    assert "raw-secret" not in caplog.text
+
+
+def test_trip_create_stage_logs_postgrest_failure_without_response_leak(caplog) -> None:
+    class FailingCreateRepository(InMemoryTripRepository):
+        def create(self, record) -> None:
+            del record
+            raise SupabasePersistenceError(
+                status_code=403,
+                code="42501",
+                message="trip insert rejected by row-level security",
+                details="ownership check failed",
+                hint="verify auth.uid()",
+            )
+
+    caplog.set_level(logging.ERROR, logger="app.api.run_manager")
+    with TestClient(_test_app(_settings(), repository=FailingCreateRepository())) as client:
+        response = client.post("/api/trips", json=_request_payload())
+
+    assert response.status_code == 503
+    assert "42501" not in response.text
+    assert "create_trip" in caplog.text
+    assert "status_code': 403" in caplog.text
+    assert "ownership check failed" in caplog.text
+
+
+def test_persistence_failure_keeps_graph_completed_and_warns_user() -> None:
     class FailingEventRepository(InMemoryTripRepository):
         def persist_events(self, trip_id: str, events: list[dict]) -> None:
             del trip_id, events
-            raise RuntimeError("private database details")
+            raise SupabasePersistenceError(
+                status_code=403,
+                code="42501",
+                message="new row violates row-level security policy",
+                details="agent_logs insert denied",
+                hint="check ownership policy",
+            )
 
     app = _test_app(_settings(), repository=FailingEventRepository())
     with TestClient(app) as client:
@@ -358,6 +457,161 @@ def test_persistence_failure_keeps_graph_completed_and_warns_user() -> None:
         result = client.get(f"/api/trips/{trip_id}").json()
         assert result["status"] == "completed"
         assert result["final_plan"] is not None
-        assert any("could not be fully saved" in item for item in result["final_plan"]["warnings"])
-        assert "could not be fully saved" in stream.text
-        assert "private database details" not in stream.text
+        assert any("could not be" in item for item in result["final_plan"]["warnings"])
+        assert "could not be" in stream.text
+        assert "42501" not in stream.text
+        assert "agent_logs insert denied" not in stream.text
+
+
+def test_background_run_retains_the_callers_access_token_for_its_writes() -> None:
+    class TokenTrackingRepository(InMemoryTripRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.forwarded_tokens: list[str] = []
+            self.write_tokens: list[str] = []
+
+        def for_access_token(self, token: str):
+            self.forwarded_tokens.append(token)
+            self.current_access_token = token
+            return self
+
+        def persist_plan(self, trip_id, final_plan) -> None:
+            self.write_tokens.append(self.current_access_token)
+            super().persist_plan(trip_id, final_plan)
+
+        def persist_events(self, trip_id, events) -> None:
+            self.write_tokens.append(self.current_access_token)
+            super().persist_events(trip_id, events)
+
+    repository = TokenTrackingRepository()
+    with TestClient(_test_app(_settings(), repository=repository)) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        _wait_until_done(client, trip_id)
+
+    assert repository.forwarded_tokens
+    assert set(repository.forwarded_tokens) == {"test-access-token"}
+    assert repository.write_tokens
+    assert set(repository.write_tokens) == {"test-access-token"}
+
+
+def test_scoped_write_failure_never_falls_back_to_unscoped_repository(caplog) -> None:
+    class AuthScopedRepository(InMemoryTripRepository):
+        def __init__(self, token: str = "", backing: InMemoryTripRepository | None = None) -> None:
+            super().__init__()
+            self.access_token = token
+            if backing is not None:
+                self._records = backing._records
+                self._lock = backing._lock
+
+        def for_access_token(self, token: str):
+            return AuthScopedRepository(token, self)
+
+        def update(self, trip_id, *, status=None, final_plan=None):
+            if not self.access_token:
+                raise RuntimeError("missing user JWT")
+            if final_plan is not None:
+                raise SupabasePersistenceError(
+                    status_code=403,
+                    code="42501",
+                    message="final plan update denied",
+                )
+            return super().update(trip_id, status=status, final_plan=final_plan)
+
+        def persist_events(self, trip_id, events) -> None:
+            raise SupabasePersistenceError(
+                status_code=403,
+                code="42501",
+                message="agent log insert denied",
+            )
+
+    caplog.set_level(logging.ERROR, logger="app.api.run_manager")
+    repository = AuthScopedRepository()
+    with TestClient(_test_app(_settings(), repository=repository)) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        stream = client.get(f"/api/trips/{trip_id}/stream")
+        result = client.get(f"/api/trips/{trip_id}").json()
+
+    assert result["status"] == "completed"
+    assert result["final_plan"] is not None
+    assert "event: done\n" in stream.text
+    assert "event: error\n" not in stream.text
+    assert "persist_final_plan" in caplog.text
+    assert "persist_agent_logs" in caplog.text
+    assert "missing user JWT" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "failed_stage",
+    ["persist_final_plan", "persist_itinerary_items", "status_update", "persist_agent_logs"],
+)
+def test_each_final_persistence_stage_is_non_blocking_and_logged(
+    failed_stage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    class StageFailureRepository(InMemoryTripRepository):
+        @staticmethod
+        def fail() -> None:
+            raise SupabasePersistenceError(
+                status_code=403,
+                code="42501",
+                message="row level security denied",
+                details="test stage failure",
+                hint="check policy",
+            )
+
+        def persist_plan(self, trip_id, final_plan) -> None:
+            if failed_stage == "persist_final_plan":
+                self.fail()
+            super().persist_plan(trip_id, final_plan)
+
+        def persist_itinerary_items(self, trip_id, final_plan) -> None:
+            if failed_stage == "persist_itinerary_items":
+                self.fail()
+            super().persist_itinerary_items(trip_id, final_plan)
+
+        def update(self, trip_id, *, status=None, final_plan=None):
+            if failed_stage == "status_update" and status not in {None, "running"}:
+                self.fail()
+            return super().update(trip_id, status=status, final_plan=final_plan)
+
+        def persist_events(self, trip_id, events) -> None:
+            if failed_stage == "persist_agent_logs":
+                self.fail()
+            return super().persist_events(trip_id, events)
+
+    caplog.set_level(logging.ERROR, logger="app.api.run_manager")
+    app = _test_app(_settings(), repository=StageFailureRepository())
+    with TestClient(app) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        stream = client.get(f"/api/trips/{trip_id}/stream")
+        result = client.get(f"/api/trips/{trip_id}").json()
+
+    assert result["status"] == "completed"
+    assert result["final_plan"] is not None
+    assert any("could not be" in warning for warning in result["final_plan"]["warnings"])
+    assert "event: done\n" in stream.text
+    assert "event: error\n" not in stream.text
+    assert failed_stage in caplog.text
+    assert "42501" in caplog.text
+    assert "test stage failure" in caplog.text
+
+
+def test_running_status_persistence_failure_does_not_stop_graph(caplog) -> None:
+    class FailingRunningStatusRepository(InMemoryTripRepository):
+        def update(self, trip_id, *, status=None, final_plan=None):
+            if status == "running":
+                raise SupabasePersistenceError(
+                    status_code=403,
+                    code="42501",
+                    message="running status write denied",
+                )
+            return super().update(trip_id, status=status, final_plan=final_plan)
+
+    caplog.set_level(logging.ERROR, logger="app.api.run_manager")
+    app = _test_app(_settings(), repository=FailingRunningStatusRepository())
+    with TestClient(app) as client:
+        trip_id = client.post("/api/trips", json=_request_payload()).json()["trip_id"]
+        result = _wait_until_done(client, trip_id)
+
+    assert result["status"] == "completed"
+    assert result["final_plan"] is not None
+    assert "status_running" in caplog.text
