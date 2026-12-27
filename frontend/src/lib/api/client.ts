@@ -126,6 +126,16 @@ export async function fetchWithSession(
     response = await fetcher(input, { ...init, headers: retryHeaders });
   }
   if (response.status === 401) {
+    let reason: unknown;
+    if (process.env.NODE_ENV === "development" && !response.bodyUsed) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null);
+      if (isApiErrorBody(body) && Array.isArray(body.error.details)) {
+        reason = body.error.details[0]?.reason;
+      }
+    }
     try {
       await authClient.auth.signOut();
     } catch {
@@ -138,6 +148,7 @@ export async function fetchWithSession(
           window.location.pathname,
           window.location.search,
           "session-expired",
+          reason,
         ),
       );
     }

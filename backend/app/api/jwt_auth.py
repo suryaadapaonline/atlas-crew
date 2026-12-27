@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import re
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -12,10 +15,58 @@ import jwt
 from jwt import PyJWK
 
 from app.config import Settings
+from app.supabase_http import supabase_tls
+
+logger = logging.getLogger("uvicorn.error.jwt_auth")
+_ASYMMETRIC = frozenset({"ES256", "RS256", "EdDSA"})
+_MAX_TOKEN_SIZE = 16_384
 
 
 class InvalidAccessToken(ValueError):
-    """Raised when a bearer token is missing required trusted claims or signature."""
+    """Only a stable reason code may cross the verification boundary."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _reason(exc: Exception) -> str:
+    match exc:
+        case InvalidAccessToken():
+            return exc.reason
+        case jwt.ExpiredSignatureError():
+            return "expired"
+        case jwt.ImmatureSignatureError():
+            return "not_yet_valid"
+        case jwt.InvalidSignatureError():
+            return "bad_signature"
+        case jwt.InvalidIssuerError():
+            return "invalid_issuer"
+        case jwt.InvalidAudienceError():
+            return "invalid_audience"
+        case jwt.MissingRequiredClaimError():
+            return {"iss": "invalid_issuer", "aud": "invalid_audience", "sub": "missing_sub"}.get(
+                exc.claim, "malformed_token"
+            )
+        case jwt.InvalidAlgorithmError():
+            return "unsupported_algorithm"
+        case _:
+            return "malformed_token"
+
+
+def _identifier(value: object) -> str | None:
+    """Bound untrusted log fields and exclude credentials and control characters."""
+    if isinstance(value, str) and re.fullmatch(r"(?!sb_|eyJ)[a-zA-Z0-9_-]{1,64}", value):
+        return value
+    return None
+
+
+def _issuer(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(
+        r"https?://[a-zA-Z0-9.-]{1,253}(:[0-9]{1,5})?(/auth/v1)?/?", value
+    ):
+        return value
+    return _identifier(value)
 
 
 class SupabaseJWTVerifier:
@@ -31,7 +82,7 @@ class SupabaseJWTVerifier:
         self._settings = settings
         self._fetcher = fetch_jwks or self._http_fetch_jwks
         self._cache_seconds = cache_seconds
-        self._jwks: dict[str, Any] | None = None
+        self._keys: dict[str, PyJWK] | None = None
         self._cached_at = 0.0
         self._lock = threading.Lock()
 
@@ -44,85 +95,128 @@ class SupabaseJWTVerifier:
         return f"{self.issuer}/.well-known/jwks.json"
 
     def verify(self, token: str) -> dict[str, Any]:
-        """Return verified claims; never infer allowed algorithms from token input."""
-        if not token or len(token) > 16_384:
-            raise InvalidAccessToken("Invalid access token.")
+        """Return only signature-verified claims. Never log raw exceptions or JWTs."""
+        header: dict[str, Any] = {}
         try:
+            if not token or len(token) > _MAX_TOKEN_SIZE:
+                raise InvalidAccessToken("malformed_token")
             header = jwt.get_unverified_header(token)
-            algorithm = header.get("alg")
-            if not isinstance(algorithm, str) or algorithm.lower() == "none":
-                raise InvalidAccessToken("Invalid access token.")
-
-            if self._settings.supabase_jwt_mode == "hs256":
-                if algorithm != "HS256":
-                    raise InvalidAccessToken("Invalid access token.")
-                secret = self._settings.supabase_jwt_secret.get_secret_value()
-                if not secret:
-                    raise InvalidAccessToken("Authentication is not configured.")
-                key: Any = secret
-                algorithms = ["HS256"]
-            else:
-                if algorithm not in {"ES256", "RS256", "EdDSA"}:
-                    raise InvalidAccessToken("Invalid access token.")
-                kid = header.get("kid")
-                if not isinstance(kid, str) or not kid:
-                    raise InvalidAccessToken("Invalid access token.")
-                signing_key = self._get_signing_key(kid)
-                if signing_key.algorithm_name != algorithm:
-                    raise InvalidAccessToken("Invalid access token.")
-                key = signing_key.key
-                algorithms = [signing_key.algorithm_name]
-
+            key, algorithm = self._verification_key(header)
             claims = jwt.decode(
                 token,
                 key=key,
-                algorithms=algorithms,
+                algorithms=[algorithm],
                 audience=self._settings.supabase_jwt_aud,
                 issuer=self.issuer,
+                leeway=self._settings.supabase_jwt_leeway_seconds,
                 options={"require": ["exp", "aud", "iss", "sub"]},
             )
-            if not isinstance(claims.get("sub"), str) or not claims["sub"]:
-                raise InvalidAccessToken("Invalid access token.")
+            if not isinstance(claims["sub"], str) or not claims["sub"].strip():
+                raise InvalidAccessToken("missing_sub")
             return claims
-        except InvalidAccessToken:
-            raise
-        except (jwt.PyJWTError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-            raise InvalidAccessToken("Invalid access token.") from exc
+        except (jwt.PyJWTError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
+            reason = _reason(exc)
+            self._log_rejection(reason, header, token)
+            raise InvalidAccessToken(reason) from None
 
-    def _get_signing_key(self, kid: str) -> PyJWK:
+    def _log_rejection(self, reason: str, header: dict[str, Any], token: str) -> None:
+        # Decode only after rejection, solely for the diagnostic fields below.
+        claims: dict[str, Any] = {}
+        if header:
+            try:
+                claims = jwt.decode(token, options={"verify_signature": False})
+            except (jwt.PyJWTError, ValueError, TypeError, RecursionError):
+                pass
+        aud = claims.get("aud")
+        exp = claims.get("exp")
+        logger.warning(
+            "JWT rejected reason=%s alg=%s kid=%s iss=%s aud=%s expected_iss=%s "
+            "expected_aud=%s exp=%s now=%d",
+            reason,
+            _identifier(header.get("alg")),
+            _identifier(header.get("kid")),
+            _issuer(claims.get("iss")),
+            [_identifier(a) for a in aud[:5]] if isinstance(aud, list) else _identifier(aud),
+            _issuer(self.issuer),
+            _identifier(self._settings.supabase_jwt_aud),
+            exp if isinstance(exp, int) and 0 <= exp < 10**12 else None,
+            int(time.time()),
+        )
+
+    def _verification_key(self, header: dict[str, Any]) -> tuple[Any, str]:
+        algorithm = header.get("alg")
+        if not isinstance(algorithm, str) or not algorithm:
+            raise InvalidAccessToken("malformed_token")
+        if self._settings.supabase_jwt_mode == "hs256":
+            secret = self._settings.supabase_jwt_secret.get_secret_value()
+            if algorithm != "HS256" or not secret:
+                raise InvalidAccessToken("unsupported_algorithm")
+            return secret, "HS256"
+
+        if algorithm not in _ASYMMETRIC:
+            raise InvalidAccessToken("unsupported_algorithm")
+        kid = header.get("kid")
+        if not isinstance(kid, str) or not kid.strip():
+            raise InvalidAccessToken("malformed_token")
         with self._lock:
-            jwks = self._load_jwks(force=False)
-            key = self._find_key(jwks, kid)
+            key = self._load_jwks(force=False).get(kid)
             if key is None:
-                # One and only one refresh on an unknown key id.
-                jwks = self._load_jwks(force=True)
-                key = self._find_key(jwks, kid)
-            if key is None:
-                raise InvalidAccessToken("Invalid access token.")
-            return key
+                key = self._load_jwks(force=True).get(kid)
+        if key is None:
+            raise InvalidAccessToken("unknown_kid")
+        if key.algorithm_name != algorithm:
+            raise InvalidAccessToken("unsupported_algorithm")
+        return key.key, key.algorithm_name
 
-    def _load_jwks(self, *, force: bool) -> dict[str, Any]:
-        now = time.monotonic()
-        if not force and self._jwks is not None and now - self._cached_at < self._cache_seconds:
-            return self._jwks
-        jwks = self._fetcher()
-        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
-            raise InvalidAccessToken("Invalid access token.")
-        self._jwks = jwks
-        self._cached_at = now
-        return jwks
+    def _load_jwks(self, *, force: bool) -> dict[str, PyJWK]:
+        fresh = time.monotonic() - self._cached_at < self._cache_seconds
+        if not force and self._keys is not None and fresh:
+            return self._keys
+        try:
+            document = self._fetcher()
+            if not isinstance(document, dict) or not isinstance(document.get("keys"), list):
+                raise TypeError
+            keys: dict[str, PyJWK] = {}
+            for item in document["keys"]:
+                if not isinstance(item, dict) or item.get("use", "sig") != "sig":
+                    continue
+                kid = item.get("kid")
+                if not isinstance(kid, str) or not kid or item.get("kty") not in ("EC", "RSA", "OKP"):
+                    continue
+                if "alg" in item and item["alg"] not in _ASYMMETRIC:
+                    continue
+                key = PyJWK.from_dict(item)
+                if key.algorithm_name in _ASYMMETRIC:
+                    keys[kid] = key
+        except (
+            httpx.HTTPError, jwt.PyJWTError, OSError, TypeError, ValueError, KeyError, RuntimeError,
+        ) as exc:
+            # HTTP errors and invalid JWK exceptions may include URLs or key material.
+            cause = exc
+            for _ in range(5):
+                nested = cause.__cause__ or cause.__context__
+                if isinstance(cause, ssl.SSLCertVerificationError) or nested is None:
+                    break
+                cause = nested
+            logger.error(
+                "JWKS fetch failed reason=jwks_fetch_failed cause=%s status=%s",
+                "certificate_verification_failed"
+                if isinstance(cause, ssl.SSLCertVerificationError)
+                else type(exc).__name__,
+                exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None,
+            )
+            raise InvalidAccessToken("jwks_fetch_failed") from None
 
-    @staticmethod
-    def _find_key(jwks: dict[str, Any], kid: str) -> PyJWK | None:
-        for item in jwks["keys"]:
-            if isinstance(item, dict) and item.get("kid") == kid and item.get("use", "sig") == "sig":
-                try:
-                    return PyJWK.from_dict(item)
-                except (jwt.PyJWTError, ValueError, TypeError):
-                    return None
-        return None
+        self._keys = keys
+        self._cached_at = time.monotonic()
+        algorithms = sorted({k.algorithm_name for k in keys.values()})
+        logger.info("JWKS loaded: %d keys, algs %s", len(keys), algorithms)
+        return keys
 
     def _http_fetch_jwks(self) -> dict[str, Any]:
-        response = httpx.get(self.jwks_url, timeout=5.0)
+        if not self._settings.supabase_url:
+            logger.error("JWKS fetch failed because SUPABASE_URL is missing")
+            raise ValueError
+        response = httpx.get(self.jwks_url, timeout=5.0, verify=supabase_tls())
         response.raise_for_status()
         return response.json()

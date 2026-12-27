@@ -1,5 +1,23 @@
 const localOrigin = "https://atlas-crew.invalid";
 
+const rejectionReasons = new Set([
+  "expired",
+  "not_yet_valid",
+  "bad_signature",
+  "unknown_kid",
+  "jwks_fetch_failed",
+  "invalid_issuer",
+  "invalid_audience",
+  "missing_sub",
+  "unsupported_algorithm",
+  "malformed_token",
+]);
+
+export function developmentAuthReason(value: unknown): string | undefined {
+  if (process.env.NODE_ENV !== "development") return undefined;
+  return typeof value === "string" && rejectionReasons.has(value) ? value : undefined;
+}
+
 export function safeNextPath(value: string | null | undefined, fallback = "/trips"): string {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
   try {
@@ -11,9 +29,16 @@ export function safeNextPath(value: string | null | undefined, fallback = "/trip
   }
 }
 
-export function loginPathForCurrentPage(pathname: string, search = "", message?: string): string {
+export function loginPathForCurrentPage(
+  pathname: string,
+  search = "",
+  message?: string,
+  reason?: unknown,
+): string {
   const next = safeNextPath(`${pathname}${search}`, "/trips");
   const params = new URLSearchParams({ next });
   if (message) params.set("message", message);
+  const safeReason = developmentAuthReason(reason);
+  if (safeReason) params.set("reason", safeReason);
   return `/login?${params.toString()}`;
 }

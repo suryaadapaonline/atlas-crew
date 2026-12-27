@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import LoginPage from "@/app/login/page";
 import { AuthForm } from "@/components/auth-form";
 import { SavedTripsDashboard } from "@/components/saved-trips-dashboard";
 
@@ -50,6 +51,26 @@ beforeEach(() => {
 });
 
 describe("auth page interactions", () => {
+  it("shows the verification reason in collapsed development details", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const searchParams = Promise.resolve({ message: "session-expired", reason: "unknown_kid" });
+    render(await LoginPage({ searchParams }));
+    const summary = screen.getByText("Technical details (development only)");
+    expect(summary.closest("details")?.open).toBe(false);
+    expect(screen.getByText(/unknown_kid/)).toBeTruthy();
+  });
+
+  it.each([
+    ["production", "unknown_kid"],
+    ["development", "arbitrary-value"],
+  ] as const)("omits unsafe technical details in %s", async (env, reason) => {
+    vi.stubEnv("NODE_ENV", env);
+    const searchParams = Promise.resolve({ message: "session-expired", reason });
+    render(await LoginPage({ searchParams }));
+    expect(screen.queryByText(/Technical details/)).toBeNull();
+    expect(document.body.textContent).not.toContain(reason);
+  });
+
   it("shows a configuration problem and blocks auth calls when a required public env is empty", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     render(<AuthForm mode="signup" />);

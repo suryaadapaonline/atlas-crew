@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Multi-agent AI travel planner backend with deterministic budget negotiation"
 requires-python = ">=3.11"
 dependencies = [
+    "cryptography>=41.0.0",
     "fastapi>=0.115.0",
     "google-genai>=1.0.0",
     "httpx>=0.28.0",

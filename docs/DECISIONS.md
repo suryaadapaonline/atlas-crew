@@ -96,3 +96,11 @@ All Section 10 decisions are locked below for v1 so Milestone 1 onward has zero 
 ## ADR-024: Supabase SSR Sessions and Authenticated Frontend API Access
 - **Decision:** The Next.js 16 frontend uses `@supabase/ssr` browser and server clients backed by secure SSR cookies. `src/proxy.ts` refreshes sessions and gates trip routes, while the protected trips layout validates claims as a second server-side guard. Only the public anon/publishable key is configured in the frontend. API and fetch-based SSE requests attach the current bearer token, refresh and retry exactly once on 401, then clear the local session and redirect to login if authorization still fails; 403 responses are not retried. The saved-trip dashboard reads the caller-owned list and currency from the backend and confirms deletion before sending it.
 - **Rationale:** Cookie-backed SSR sessions support server-rendered route protection and session refresh without hand-managed local storage. Retrying a single refreshed request handles expired access tokens while bounding auth loops and preserving RLS as the backend authorization boundary.
+
+## ADR-025 — Supabase certificate trust and JWT diagnostics
+
+FastAPI loads the public JWKS on first use, caches signing keys for ten minutes and refreshes once for an unknown `kid`. The verifier checks the signing algorithm, signature, issuer, audience, subject and expiry. It allows 30 seconds of clock skew by default, configurable from 0 to 60 seconds. The same policy applies to issued-at and not-before times.
+
+On Windows, Supabase Auth discovery and REST use Python's verified system TLS context. Explicit HTTPX CA settings still take precedence. On this host HTTPX's default CA bundle rejected the certificate chain before verification could begin. Windows trusted roots successfully verified it.
+
+The verifier logs a reason and bounded diagnostic fields. Only explicitly configured development backends return a reason in `error.details[0].reason`. A development frontend accepts only known reason codes on the final 401 and on the login page. A second rejection still ends the session under ADR-024. This distinguishes discovery failures from expired sessions while keeping token contents out of redirects.

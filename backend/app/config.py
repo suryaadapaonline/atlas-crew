@@ -1,23 +1,34 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _env_path(backend: Path) -> Path:
+    """Use a single dotenv file regardless of the process working directory."""
+    local = backend / ".env"
+    return local if local.is_file() else backend.parent / ".env"
 
 
 class Settings(BaseSettings):
     """Runtime settings for Atlas Crew AI."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_env_path(Path(__file__).resolve().parents[1]),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
+        hide_input_in_errors=True,
     )
 
     app_name: str = "Atlas Crew AI"
-    app_env: Literal["development", "test", "production"] = "development"
+    app_env: Literal["development", "test", "production"] = Field(
+        default="development", validation_alias=AliasChoices("ENV", "APP_ENV")
+    )
     log_level: str = "INFO"
 
     provider_mode: Literal["mock", "live"] = "mock"
@@ -49,6 +60,12 @@ class Settings(BaseSettings):
     supabase_jwt_mode: Literal["jwks", "hs256"] = "jwks"
     supabase_jwt_secret: SecretStr = Field(default=SecretStr(""))
     supabase_jwt_aud: str = "authenticated"
+    supabase_jwt_leeway_seconds: int = Field(default=30, ge=0, le=60)
+
+    @property
+    def show_auth_diagnostics(self) -> bool:
+        """Require an explicit development setting before disclosing 401 reasons."""
+        return self.app_env == "development" and "app_env" in self.model_fields_set
 
 
 @lru_cache(maxsize=1)

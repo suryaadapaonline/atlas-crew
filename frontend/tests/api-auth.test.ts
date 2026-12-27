@@ -8,7 +8,10 @@ import {
 } from "@/lib/api/client";
 import { streamTrip } from "@/lib/api/sse";
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 function fakeAuthClient(): SessionAuthClient & {
   auth: SessionAuthClient["auth"] & {
@@ -73,6 +76,45 @@ describe("authenticated API fetch", () => {
     const retryInit = fetcher.mock.calls[1][1] as RequestInit;
     expect(new Headers(retryInit.headers).get("Authorization")).toBe("Bearer fresh-token");
   });
+
+  it.each([
+    ["development", "jwks_fetch_failed", "jwks_fetch_failed"],
+    ["development", "untrusted response", null],
+    ["production", "jwks_fetch_failed", null],
+  ] as const)(
+    "redirects with only an allowed final reason in %s",
+    async (env, reason, expected) => {
+      vi.stubEnv("NODE_ENV", env);
+      const assign = vi.fn();
+      vi.stubGlobal("window", { location: { assign, pathname: "/trips", search: "?page=2" } });
+      const rejection = (value: string) =>
+        Response.json(
+          {
+            error: {
+              code: "unauthorized",
+              message: "private context",
+              details: [{ reason: value }],
+            },
+          },
+          { status: 401 },
+        );
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(rejection("expired"))
+        .mockResolvedValueOnce(rejection(reason));
+      const authClient = fakeAuthClient();
+      const result = await fetchWithSession("https://api.test/trips", {}, { authClient, fetcher });
+      expect(result.bodyUsed).toBe(false);
+      expect(authClient.auth.refreshSession).toHaveBeenCalledOnce();
+      expect(assign).toHaveBeenCalledOnce();
+      const url = new URL(assign.mock.calls[0][0] as string, "https://app.test");
+      expect(url.pathname).toBe("/login");
+      expect(url.searchParams.get("next")).toBe("/trips?page=2");
+      expect(url.searchParams.get("message")).toBe("session-expired");
+      expect(url.searchParams.get("reason")).toBe(expected);
+      expect(url.href).not.toContain("private");
+    },
+  );
 
   it("does not refresh or retry a 403", async () => {
     const authClient = fakeAuthClient();

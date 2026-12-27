@@ -9,6 +9,7 @@ import httpx
 
 from app.schemas.plan import FinalPlan
 from app.schemas.trip_request import TripRequest
+from app.supabase_http import supabase_tls
 
 
 class SupabasePersistenceError(RuntimeError):
@@ -206,6 +207,7 @@ class SupabaseTripRepository:
                 params=params,
                 json=json,
                 headers=headers,
+                verify=supabase_tls(),
                 timeout=10.0,
             )
         except httpx.HTTPError as exc:

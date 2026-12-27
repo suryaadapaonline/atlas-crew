@@ -92,9 +92,12 @@ def create_app(
         code, message = defaults.get(exc.status_code, ("request_error", "Request could not be processed."))
         code = str(detail.get("code", code))
         message = str(detail.get("message", message))
+        details = []
+        if exc.status_code == 401 and cfg.show_auth_diagnostics and "reason" in detail:
+            details.append({"reason": detail["reason"]})
         return JSONResponse(
             status_code=exc.status_code,
-            content={"error": {"code": code, "message": message, "details": []}},
+            content={"error": {"code": code, "message": message, "details": details}},
             headers=exc.headers,
         )
 

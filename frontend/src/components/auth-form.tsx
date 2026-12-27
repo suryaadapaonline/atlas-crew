@@ -17,10 +17,12 @@ export function AuthForm({
   mode,
   nextPath = "/trips",
   notice,
+  reason,
 }: {
   mode: AuthMode;
   nextPath?: string;
   notice?: string;
+  reason?: string;
 }) {
   const router = useRouter();
   const destination = safeNextPath(nextPath, mode === "signup" ? "/trips/new" : "/trips");
@@ -134,12 +136,17 @@ export function AuthForm({
         </p>
       )}
       {notice && (
-        <p
-          role="status"
-          className="rounded-lg border border-info-text bg-info-tint p-3 text-sm text-info-text"
-        >
-          {notice}
-        </p>
+        <div className="rounded-lg border border-info-text bg-info-tint p-3 text-sm text-info-text">
+          <p role="status">{notice}</p>
+          {reason && (
+            <details className="mt-2">
+              <summary className="cursor-pointer font-semibold">
+                Technical details (development only)
+              </summary>
+              <p className="mt-2">Verification failed with reason code {reason}.</p>
+            </details>
+          )}
+        </div>
       )}
       {formError && (
         <p

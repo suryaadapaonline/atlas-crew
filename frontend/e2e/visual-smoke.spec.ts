@@ -204,6 +204,37 @@ test("landing, planner, live trip and finished plan fit at all supported sizes a
   }
 });
 
+test("a second 401 redirects to collapsed verification details in development", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route(`${apiOrigin}/api/trips**`, async (route) => {
+    attempts += 1;
+    await route.fulfill({
+      status: 401,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: {
+        error: {
+          code: "unauthorized",
+          message: "A valid bearer token is required.",
+          details: [{ reason: attempts === 1 ? "expired" : "jwks_fetch_failed" }],
+        },
+      },
+    });
+  });
+  await page.goto("/login?next=%2Ftrips");
+  await page.getByLabel("Email").fill(authUser.email);
+  await page.getByLabel("Password").fill(crypto.randomUUID());
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login\?.*reason=jwks_fetch_failed/);
+  expect(attempts).toBe(2);
+  const reason = page.getByText(/Verification failed with reason code jwks_fetch_failed/);
+  await expect(reason).toBeHidden();
+  await page.getByText("Technical details (development only)").click();
+  await expect(reason).toBeVisible();
+  await assertNoNextErrorOverlay(page);
+});
+
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,

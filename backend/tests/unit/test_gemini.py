@@ -80,7 +80,7 @@ def _settings(**overrides) -> Settings:
         "llm_timeout_seconds": 1,
     }
     values.update(overrides)
-    return Settings(**values)
+    return Settings(_env_file=None, **values)
 
 
 def test_timeout_setting_defaults_to_60_seconds_and_accepts_override():
