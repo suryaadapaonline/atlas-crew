@@ -18,6 +18,12 @@ type ConnectionState = "connecting" | "streaming" | "reconnecting";
 
 const agents: AgentId[] = ["manager", "flight", "stay", "activity", "budget"];
 
+function flightZoneLabel(departure: string, arrival: string): string {
+  return departure === arrival
+    ? `Local time: ${departure}`
+    : `Local zones: ${departure} → ${arrival}`;
+}
+
 export function TripPage({ tripId }: { tripId: string }) {
   const [view, setView] = useState<TripViewState>(initialTripViewState);
   const [plan, setPlan] = useState<FinalPlan | null>(null);
@@ -507,6 +513,13 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
           Your {plan.status === "degraded" ? "draft" : "journey"}
         </h2>
         <p className="mt-3 max-w-3xl leading-7 text-ink-muted">{plan.summary}</p>
+        {(plan.selected_flight?.source === "mock" ||
+          plan.selected_stay?.source === "mock" ||
+          plan.day_plans?.some((day) => day.items?.some((item) => item.source === "mock"))) && (
+          <p className="mt-4 rounded-lg border border-line-strong bg-canvas px-4 py-3 text-sm font-medium text-ink">
+            Prices and places are demo data.
+          </p>
+        )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {plan.selected_flight && (
@@ -514,7 +527,7 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
             <div className="flex items-center gap-2">
               <Plane aria-hidden="true" size={18} />
               <h3 className="font-serif text-xl">Flights</h3>
-              <DemoDataBadge source={plan.selected_flight.source} />
+              <DemoDataBadge source={plan.selected_flight.source} quiet />
             </div>
             <p className="mt-3 font-semibold">
               {plan.selected_flight.airline} · {plan.selected_flight.flight_number}
@@ -522,20 +535,62 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
             <p className="mt-1 text-sm text-ink-muted">
               {plan.selected_flight.origin} to {plan.selected_flight.destination}
             </p>
-            <p className="mt-3 text-sm">
-              Depart{" "}
-              {formatLocalDateTime(
-                plan.selected_flight.depart_at,
-                plan.selected_flight.departure_timezone,
-              )}
-            </p>
-            <p className="text-sm">
-              Return{" "}
-              {formatLocalDateTime(
-                plan.selected_flight.return_at,
-                plan.selected_flight.destination_timezone,
-              )}
-            </p>
+            <div className="mt-4 space-y-4 text-sm">
+              <div>
+                <h4 className="font-semibold">Outbound</h4>
+                <p className="text-ink-muted">
+                  {flightZoneLabel(
+                    plan.selected_flight.departure_timezone,
+                    plan.selected_flight.destination_timezone,
+                  )}
+                </p>
+                <p>
+                  Depart{" "}
+                  {formatLocalDateTime(
+                    plan.selected_flight.depart_at,
+                    plan.selected_flight.departure_timezone,
+                    false,
+                  )}
+                </p>
+                {plan.selected_flight.arrival_at && (
+                  <p>
+                    Arrive{" "}
+                    {formatLocalDateTime(
+                      plan.selected_flight.arrival_at,
+                      plan.selected_flight.destination_timezone,
+                      false,
+                    )}
+                  </p>
+                )}
+              </div>
+              <div className="border-t border-line pt-3">
+                <h4 className="font-semibold">Return</h4>
+                <p className="text-ink-muted">
+                  {flightZoneLabel(
+                    plan.selected_flight.destination_timezone,
+                    plan.selected_flight.departure_timezone,
+                  )}
+                </p>
+                <p>
+                  Depart{" "}
+                  {formatLocalDateTime(
+                    plan.selected_flight.return_at,
+                    plan.selected_flight.destination_timezone,
+                    false,
+                  )}
+                </p>
+                {plan.selected_flight.return_arrival_at && (
+                  <p>
+                    Arrive{" "}
+                    {formatLocalDateTime(
+                      plan.selected_flight.return_arrival_at,
+                      plan.selected_flight.departure_timezone,
+                      false,
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
           </article>
         )}
         {plan.selected_stay && (
@@ -543,7 +598,7 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
             <div className="flex items-center gap-2">
               <BedDouble aria-hidden="true" size={18} />
               <h3 className="font-serif text-xl">Stay</h3>
-              <DemoDataBadge source={plan.selected_stay.source} />
+              <DemoDataBadge source={plan.selected_stay.source} quiet />
             </div>
             <p className="mt-3 font-semibold">{plan.selected_stay.name}</p>
             <p className="text-sm text-ink-muted">
@@ -560,7 +615,13 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
           <p className="text-xs font-semibold uppercase tracking-widest text-brass">
             Day {day.day_index} · {day.date}
           </p>
-          <h3 className="mt-1 font-serif text-2xl text-ink">{day.theme}</h3>
+          <h3 className="mt-1 flex flex-wrap items-baseline gap-2 font-serif text-2xl text-ink">
+            {day.theme}
+            {day.items?.some((item) => item.source === "mock") && (
+              <DemoDataBadge source="mock" quiet />
+            )}
+          </h3>
+          <p className="mt-1 text-xs text-ink-muted">Local time: {day.timezone}</p>
           {day.items?.length ? (
             <ol className="mt-4 space-y-3">
               {day.items.map((item) => (
@@ -569,13 +630,12 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
                   className="grid gap-2 rounded-lg border border-line bg-canvas p-4 sm:grid-cols-[8rem_1fr_auto]"
                 >
                   <p className="font-mono text-sm text-ink-muted">
-                    {formatLocalTime(item.start_time, day.timezone)}–
-                    {formatLocalTime(item.end_time, day.timezone)}
+                    {formatLocalTime(item.start_time, day.timezone, false)}–
+                    {formatLocalTime(item.end_time, day.timezone, false)}
                   </p>
                   <div>
                     <h4 className="flex flex-wrap items-center gap-2 font-semibold text-ink">
                       {item.name}
-                      <DemoDataBadge source={item.source} />
                     </h4>
                     <p className="text-sm text-ink-muted">
                       {item.neighborhood} · {item.notes}

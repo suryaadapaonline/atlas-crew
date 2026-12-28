@@ -14,17 +14,23 @@ function requiredTimezone(timezone: string): string {
 }
 
 /** Preserves the backend's naive local date and clock fields without timezone conversion. */
-export function formatLocalDateTime(localDateTime: string, timezone: string): string {
+export function formatLocalDateTime(
+  localDateTime: string,
+  timezone: string,
+  showTimezone = true,
+): string {
   const match = localDateTimePattern.exec(localDateTime);
   if (!match)
     throw new RangeError("Expected a naive local date-time without an offset or Z suffix.");
-  return `${match[1]} ${match[2]}:${match[3]} (${requiredTimezone(timezone)})`;
+  const zone = requiredTimezone(timezone);
+  return `${match[1]} ${match[2]}:${match[3]}${showTimezone ? ` (${zone})` : ""}`;
 }
 
 /** Preserves an activity's HH:MM wall-clock value and labels its DayPlan timezone. */
-export function formatLocalTime(localTime: string, timezone: string): string {
+export function formatLocalTime(localTime: string, timezone: string, showTimezone = true): string {
   const match = localTimePattern.exec(localTime);
   if (!match)
     throw new RangeError("Expected a local HH:MM activity time without a timezone suffix.");
-  return `${match[1]}:${match[2]} (${requiredTimezone(timezone)})`;
+  const zone = requiredTimezone(timezone);
+  return `${match[1]}:${match[2]}${showTimezone ? ` (${zone})` : ""}`;
 }

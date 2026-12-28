@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseMajorAmount, validateTripForm, type TripFormValues } from "@/lib/trip-form";
+import {
+  normalizeCity,
+  parseMajorAmount,
+  toTripRequest,
+  validateTripForm,
+  type TripFormValues,
+} from "@/lib/trip-form";
 
 describe("parseMajorAmount", () => {
   it("parses grouped major-unit decimals using integer arithmetic", () => {
@@ -56,5 +62,18 @@ describe("validateTripForm", () => {
     expect(errors.endDate).toMatch(/after the start/);
     expect(errors.travelers).toMatch(/1 and 12/);
     expect(errors.budget).toBeDefined();
+  });
+
+  it("normalizes city whitespace and rejects stray punctuation inline", () => {
+    expect(normalizeCity("  New   Delhi ")).toBe("New Delhi");
+    expect(
+      validateTripForm({ ...validValues, destination: "Goa`" }, "2027-01-01").destination,
+    ).toMatch(/Use only letters/);
+    expect(
+      validateTripForm({ ...validValues, destination: "श्रीनगर" }, "2027-01-01").destination,
+    ).toBeUndefined();
+    expect(
+      toTripRequest({ ...validValues, origin: "  New   Delhi  ", destination: " goa " }),
+    ).toMatchObject({ origin: "New Delhi", destination: "goa" });
   });
 });

@@ -66,6 +66,10 @@ class MockFlightProvider:
         ]
 
         candidates: list[FlightCandidate] = []
+        origin_timezone = timezone_name_for_city(request.origin)
+        destination_timezone = timezone_name_for_city(
+            request.destination, fallback_city=request.origin
+        )
         for idx, (code, tier, stops, pct, dur, dep_h, ret_h, refundable) in enumerate(specs):
             if not allow_layovers and stops > 0:
                 continue
@@ -91,12 +95,18 @@ class MockFlightProvider:
                     arrival_at=arrival_local_time(
                         datetime.combine(depart_date, time(dep_h, 30)),
                         dur,
-                        timezone_name_for_city(request.origin),
-                        timezone_name_for_city(request.destination),
+                        origin_timezone,
+                        destination_timezone,
                     ),
                     return_at=datetime.combine(return_date, time(ret_h, 15)),
-                    departure_timezone=timezone_name_for_city(request.origin),
-                    destination_timezone=timezone_name_for_city(request.destination),
+                    return_arrival_at=arrival_local_time(
+                        datetime.combine(return_date, time(ret_h, 15)),
+                        dur,
+                        destination_timezone,
+                        origin_timezone,
+                    ),
+                    departure_timezone=origin_timezone,
+                    destination_timezone=destination_timezone,
                     stops=stops,
                     duration_minutes=dur,
                     cabin_class="business" if tier == "premium" else "economy",

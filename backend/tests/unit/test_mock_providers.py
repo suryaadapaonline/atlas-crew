@@ -45,9 +45,27 @@ def test_mock_flight_times_are_explicit_naive_local_wall_times() -> None:
     assert flight.depart_at.tzinfo is None
     assert flight.arrival_at is not None and flight.arrival_at.tzinfo is None
     assert flight.return_at.tzinfo is None
+    assert flight.return_arrival_at is not None and flight.return_arrival_at.tzinfo is None
     assert flight.departure_timezone == "Asia/Kolkata"
     assert flight.destination_timezone == "Europe/Paris"
     assert "Z" not in encoded
+
+
+def test_unknown_destination_uses_origin_timezone_for_both_flight_legs_and_days() -> None:
+    req = _req(destination="Unmapped City")
+    flight = MockFlightProvider().search_flights(req)[0]
+    assert flight.departure_timezone == "Asia/Kolkata"
+    assert flight.destination_timezone == "Asia/Kolkata"
+    assert flight.return_arrival_at is not None
+    assert flight.return_arrival_at > flight.return_at
+    plans = sequence_itinerary(req, [], None, flight)
+    assert all(day.timezone == "Asia/Kolkata" for day in plans)
+
+
+def test_curated_city_lookup_ignores_case_and_surrounding_spaces() -> None:
+    assert resolve_city_profile(" goa ").name == "Goa"
+    assert resolve_city_profile("GOA").name == "Goa"
+    assert resolve_city_profile("  goa  ").name == "Goa"
 
 
 def test_activity_times_are_documented_in_destination_local_timezone() -> None:

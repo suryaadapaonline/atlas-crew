@@ -62,6 +62,73 @@ describe("trip terminal page states", () => {
     expect(markup).toContain("You are offline");
   });
 
+  it("shows one demo notice and local zones on flight legs and the day heading", () => {
+    const markup = renderToStaticMarkup(
+      createElement(FinishedPlan, {
+        plan: {
+          trip_id: "test-trip",
+          status: "completed",
+          currency: "INR",
+          summary: "A city break.",
+          revision_count: 0,
+          selected_flight: {
+            id: "flight-1",
+            airline: "Atlas",
+            flight_number: "AT123",
+            origin: "Bengaluru",
+            destination: "Paris",
+            depart_at: "2027-01-10T08:30:00",
+            arrival_at: "2027-01-10T12:00:00",
+            return_at: "2027-01-14T18:15:00",
+            return_arrival_at: "2027-01-15T04:00:00",
+            departure_timezone: "Asia/Kolkata",
+            destination_timezone: "Europe/Paris",
+            stops: 0,
+            duration_minutes: 180,
+            cabin_class: "economy",
+            price_minor: 100000,
+            currency: "INR",
+            tier: "mid",
+            is_refundable: false,
+            source: "mock",
+          },
+          day_plans: [
+            {
+              day_index: 1,
+              date: "2027-01-10",
+              timezone: "Europe/Paris",
+              theme: "A stroll",
+              day_cost_minor: 0,
+              items: [
+                {
+                  candidate_id: "place-1",
+                  name: "Garden walk",
+                  category: "nature",
+                  neighborhood: "Centre",
+                  lat: 48.86,
+                  lon: 2.34,
+                  slot: "afternoon",
+                  start_time: "14:00",
+                  end_time: "15:00",
+                  duration_minutes: 60,
+                  cost_minor: 0,
+                  notes: "Free",
+                  source: "mock",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(markup).toContain("Prices and places are demo data.");
+    expect(markup.match(/Prices and places are demo data/g)).toHaveLength(1);
+    expect(markup).toContain("Local zones: Asia/Kolkata");
+    expect(markup).toContain("Local time: Europe/Paris");
+    expect(markup).toContain("Arrive 2027-01-15 04:00");
+    expect(markup).not.toContain("14:00 (Europe/Paris)");
+  });
+
   it("shows sanitized technical details only in development", () => {
     vi.stubEnv("NODE_ENV", "development");
     const developmentMarkup = renderToStaticMarkup(

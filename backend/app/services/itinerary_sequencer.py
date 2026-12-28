@@ -241,7 +241,9 @@ def sequence_itinerary(
             DayPlan(
                 day_index=day_idx,
                 date=current_date,
-                timezone=timezone_name_for_city(request.destination),
+                timezone=timezone_name_for_city(
+                    request.destination, fallback_city=request.origin
+                ),
                 theme=theme,
                 items=items,
                 day_cost_minor=sum(item.cost_minor for item in items),

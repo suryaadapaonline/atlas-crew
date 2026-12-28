@@ -322,6 +322,11 @@ export interface components {
        */
       return_at: string;
       /**
+       * Return Arrival At
+       * @description Naive local wall-clock return arrival time in departure_timezone.
+       */
+      return_arrival_at?: string | null;
+      /**
        * Departure Timezone
        * @description IANA timezone for depart_at.
        * @default Etc/UTC

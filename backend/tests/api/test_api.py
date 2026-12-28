@@ -141,6 +141,19 @@ def test_invalid_trip_request_returns_consistent_422() -> None:
     assert response.json()["error"]["details"]
 
 
+def test_destination_with_stray_punctuation_returns_422() -> None:
+    response = TestClient(_test_app(_settings())).post(
+        "/api/trips", json={**_request_payload(), "destination": "Goa`"}
+    )
+    assert response.status_code == 422
+    assert "Use only letters" in str(response.json())
+
+    non_text = TestClient(_test_app(_settings())).post(
+        "/api/trips", json={**_request_payload(), "destination": 123}
+    )
+    assert non_text.status_code == 422
+
+
 def test_protected_api_requires_a_valid_bearer_token() -> None:
     response = TestClient(create_app(_settings())).get("/api/trips")
     assert response.status_code == 401

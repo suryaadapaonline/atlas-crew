@@ -196,13 +196,13 @@ def deterministic_hash_int(seed_text: str, modulo: int) -> int:
 
 def resolve_city_profile(destination: str) -> CityProfile:
     """Return curated profile if known, or deterministic fallback profile for any city."""
-    key = destination.strip().casefold()
+    key = " ".join(destination.split()).casefold()
     if key in CITY_PROFILES:
         return CITY_PROFILES[key]
 
     lat_offset = (deterministic_hash_int(f"{key}:lat", 8000) - 4000) / 100.0
     lon_offset = (deterministic_hash_int(f"{key}:lon", 16000) - 8000) / 100.0
-    title = destination.strip().title()
+    title = " ".join(destination.split()).title()
     return CityProfile(
         name=title,
         lat=lat_offset,

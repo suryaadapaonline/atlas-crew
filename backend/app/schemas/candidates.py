@@ -30,6 +30,10 @@ class FlightCandidate(BaseModel):
     return_at: datetime = Field(
         description="Naive local wall-clock return departure time in destination_timezone."
     )
+    return_arrival_at: datetime | None = Field(
+        default=None,
+        description="Naive local wall-clock return arrival time in departure_timezone.",
+    )
     departure_timezone: str = Field(default="Etc/UTC", description="IANA timezone for depart_at.")
     destination_timezone: str = Field(
         default="Etc/UTC",
@@ -49,7 +53,7 @@ class FlightCandidate(BaseModel):
         """Prevent local wall-clock fields from being serialized with a false UTC suffix."""
         if any(
             value is not None and value.tzinfo is not None
-            for value in (self.depart_at, self.arrival_at, self.return_at)
+            for value in (self.depart_at, self.arrival_at, self.return_at, self.return_arrival_at)
         ):
             raise ValueError("Flight times must be naive local wall-clock values with timezone fields.")
         return self

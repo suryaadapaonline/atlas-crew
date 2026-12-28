@@ -27,6 +27,21 @@ const currencyExponent: Record<CreateTripRequest["currency"], number> = {
   JPY: 0,
 };
 
+const cityCharacters = /^[\p{L}\p{M}\p{Nd} .,\u0027’\-()]+$/u;
+
+export function normalizeCity(value: string): string {
+  return value.replace(/[\s\u0085\u001c-\u001f]+/gu, " ").trim();
+}
+
+function cityError(value: string, label: string): string | undefined {
+  const normalized = normalizeCity(value);
+  const length = Array.from(normalized).length;
+  if (length < 2 || length > 80) return `Enter a ${label} between 2 and 80 characters.`;
+  if (!cityCharacters.test(normalized))
+    return "Use only letters, digits, spaces, and . , ' ’ - ( ) in city names.";
+  return undefined;
+}
+
 /** Parse a human-entered major-unit decimal using BigInt only. */
 export function parseMajorAmount(value: string, currency: CreateTripRequest["currency"]): number {
   const exponent = currencyExponent[currency];
@@ -50,11 +65,14 @@ export function parseMajorAmount(value: string, currency: CreateTripRequest["cur
 
 export function validateTripForm(values: TripFormValues, today: string): TripFormErrors {
   const errors: TripFormErrors = {};
-  if (values.origin.trim().length < 2 || values.origin.trim().length > 80)
-    errors.origin = "Enter an origin between 2 and 80 characters.";
-  if (values.destination.trim().length < 2 || values.destination.trim().length > 80)
-    errors.destination = "Enter a destination between 2 and 80 characters.";
-  if (values.origin.trim().toLocaleLowerCase() === values.destination.trim().toLocaleLowerCase()) {
+  errors.origin = cityError(values.origin, "origin");
+  errors.destination = cityError(values.destination, "destination");
+  if (
+    !errors.origin &&
+    !errors.destination &&
+    normalizeCity(values.origin).toLocaleLowerCase() ===
+      normalizeCity(values.destination).toLocaleLowerCase()
+  ) {
     errors.destination = "Origin and destination must be different.";
   }
   if (!values.startDate || values.startDate < today)
@@ -78,8 +96,8 @@ export function validateTripForm(values: TripFormValues, today: string): TripFor
 
 export function toTripRequest(values: TripFormValues): CreateTripRequest {
   return {
-    origin: values.origin.trim(),
-    destination: values.destination.trim(),
+    origin: normalizeCity(values.origin),
+    destination: normalizeCity(values.destination),
     start_date: values.startDate,
     end_date: values.endDate,
     travelers: Number(values.travelers),

@@ -1,5 +1,6 @@
 """Trip request input validation schemas."""
 
+import unicodedata
 from datetime import date
 from typing import Literal
 
@@ -9,6 +10,23 @@ CurrencyCode = Literal["INR", "USD", "EUR", "GBP", "JPY"]
 Pace = Literal["relaxed", "balanced", "packed"]
 StayType = Literal["any", "hostel", "boutique", "hotel", "resort", "apartment"]
 PriorityCategory = Literal["flights", "stay", "activities"]
+
+CITY_PUNCTUATION = frozenset(".,'’-()")
+
+
+def normalize_city(value: str) -> str:
+    """Collapse whitespace and allow Unicode letters, decimal digits and city punctuation."""
+    cleaned = " ".join(value.split())
+    if not 2 <= len(cleaned) <= 80:
+        raise ValueError("City name must contain 2 to 80 characters.")
+    if any(
+        char != " " and char not in CITY_PUNCTUATION
+        and unicodedata.category(char)[:1] not in ("L", "M")
+        and unicodedata.category(char) != "Nd"
+        for char in cleaned
+    ):
+        raise ValueError("Use only letters, digits, spaces, and . , ' ’ - ( ) in city names.")
+    return cleaned
 
 
 class TripPreferences(BaseModel):
@@ -41,13 +59,10 @@ class TripRequest(BaseModel):
     preferences: TripPreferences = Field(default_factory=TripPreferences)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
-    @field_validator("origin", "destination")
+    @field_validator("origin", "destination", mode="before")
     @classmethod
-    def strip_city(cls, value: str) -> str:
-        cleaned = " ".join(value.strip().split())
-        if len(cleaned) < 2:
-            raise ValueError("City name must contain at least 2 non-whitespace characters.")
-        return cleaned
+    def strip_city(cls, value: object) -> object:
+        return normalize_city(value) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def validate_trip_dates_and_route(self, info: ValidationInfo) -> "TripRequest":

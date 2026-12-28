@@ -20,9 +20,12 @@ CITY_TIMEZONES: dict[str, str] = {
 }
 
 
-def timezone_name_for_city(city: str) -> str:
-    """Return a known city timezone; unsupported mock cities use explicit UTC."""
-    return CITY_TIMEZONES.get(city.strip().casefold(), "Etc/UTC")
+def timezone_name_for_city(city: str, *, fallback_city: str | None = None) -> str:
+    """Use the origin's known zone when a mock destination has no mapped zone."""
+    known = CITY_TIMEZONES.get(city.strip().casefold())
+    if known:
+        return known
+    return CITY_TIMEZONES.get(fallback_city.strip().casefold(), "Etc/UTC") if fallback_city else "Etc/UTC"
 
 
 def arrival_local_time(

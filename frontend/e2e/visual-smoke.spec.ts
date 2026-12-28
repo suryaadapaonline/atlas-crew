@@ -420,6 +420,7 @@ const finishedPlan = {
     depart_at: "2027-01-10T08:30:00",
     arrival_at: "2027-01-10T10:00:00",
     return_at: "2027-01-14T18:30:00",
+    return_arrival_at: "2027-01-14T20:00:00",
     departure_timezone: "Asia/Kolkata",
     destination_timezone: "Asia/Kolkata",
     stops: 0,
