@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { BedDouble, CircleAlert, Plane } from "lucide-react";
 import type { components } from "@/lib/api/generated";
 import { AgentIdentity, type AgentId } from "@/components/agent-identity";
 import { BudgetCategoryKey } from "@/components/budget-category-key";
 import { DemoDataBadge } from "@/components/demo-data-badge";
-import { ApiClientError, getTrip } from "@/lib/api/client";
+import { ApiClientError, deleteTrip, getTrip } from "@/lib/api/client";
 import { streamTrip, type AgentEvent } from "@/lib/api/sse";
 import { formatMinorUnits } from "@/lib/money";
 import { formatLocalDateTime, formatLocalTime } from "@/lib/time";
@@ -25,6 +26,7 @@ function flightZoneLabel(departure: string, arrival: string): string {
 }
 
 export function TripPage({ tripId }: { tripId: string }) {
+  const router = useRouter();
   const [view, setView] = useState<TripViewState>(initialTripViewState);
   const [plan, setPlan] = useState<FinalPlan | null>(null);
   const [status, setStatus] = useState<TripStatus>("queued");
@@ -46,12 +48,7 @@ export function TripPage({ tripId }: { tripId: string }) {
         const initial = await getTrip(tripId, { signal: aborter.signal });
         setStatus(initial.status);
         setPlan(initial.final_plan ?? null);
-        if (
-          initial.status !== "queued" &&
-          initial.status !== "running" &&
-          initial.status !== "failed"
-        )
-          return;
+        if (initial.status !== "queued" && initial.status !== "running") return;
         await streamTrip(
           tripId,
           (event: AgentEvent) => {
@@ -126,6 +123,26 @@ export function TripPage({ tripId }: { tripId: string }) {
           {shownStatus}
         </p>
       </div>
+
+      {status === "failed" && !loadError && (
+        <section className="rounded-lg border border-error-text bg-error-tint p-4 text-error-text">
+          <p>{plan?.summary || "The planning run failed. Delete this trip and start again."}</p>
+          <button
+            type="button"
+            className="mt-3 underline"
+            onClick={async () => {
+              try {
+                await deleteTrip(tripId);
+                router.push("/trips");
+              } catch {
+                setLoadError("We could not delete this trip. Please try again.");
+              }
+            }}
+          >
+            Delete trip
+          </button>
+        </section>
+      )}
 
       {live && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">

@@ -79,16 +79,18 @@ export function TripPlannerForm() {
     setRequestError(null);
     if (Object.keys(nextErrors).length > 0) {
       const first = Object.keys(nextErrors)[0];
-      document.getElementById(first)?.focus();
+      const field = document.getElementById(first);
+      field?.scrollIntoView({ block: "center" });
+      field?.focus();
       return;
-    }
-    const request = toTripRequest(values);
-    const fingerprint = JSON.stringify(request);
-    if (!idempotency.current || idempotency.current.fingerprint !== fingerprint) {
-      idempotency.current = { fingerprint, key: crypto.randomUUID() };
     }
     setSubmitting(true);
     try {
+      const request = toTripRequest(values);
+      const fingerprint = JSON.stringify(request);
+      if (!idempotency.current || idempotency.current.fingerprint !== fingerprint) {
+        idempotency.current = { fingerprint, key: crypto.randomUUID() };
+      }
       const result = await createTrip(request, { idempotencyKey: idempotency.current.key });
       router.push(`/trips/${encodeURIComponent(result.trip_id)}`);
     } catch (error) {
@@ -102,6 +104,25 @@ export function TripPlannerForm() {
     "min-h-11 w-full rounded-md border border-border-strong bg-surface px-3 text-ink";
   return (
     <form onSubmit={submit} noValidate className="space-y-8">
+      {Object.values(errors).some(Boolean) && (
+        <div
+          role="alert"
+          className="rounded-md border border-error-text bg-error-tint p-3 text-error-text"
+        >
+          <p>Please correct the following fields.</p>
+          <ul>
+            {Object.entries(errors)
+              .filter(([, message]) => message)
+              .map(([field, message]) => (
+                <li key={field}>
+                  <a href={`#${field}`} className="underline">
+                    {message}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
       <section className="grid gap-5 sm:grid-cols-2" aria-labelledby="route-heading">
         <h2 id="route-heading" className="font-serif text-2xl text-ink sm:col-span-2">
           Your route

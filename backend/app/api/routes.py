@@ -144,6 +144,7 @@ async def stream_trip(
             detail={"code": "invalid_last_event_id", "message": "Last-Event-ID must be non-negative."},
         )
 
+    trip_id = record.trip_id
     bus = manager.events.get(trip_id)
     if bus is None and record.status in {"queued", "running"}:
         raise HTTPException(

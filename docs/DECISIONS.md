@@ -104,3 +104,7 @@ FastAPI loads the public JWKS on first use, caches signing keys for ten minutes 
 On Windows, Supabase Auth discovery and REST use Python's verified system TLS context. Explicit HTTPX CA settings still take precedence. On this host HTTPX's default CA bundle rejected the certificate chain before verification could begin. Windows trusted roots successfully verified it.
 
 The verifier logs a reason and bounded diagnostic fields. Only explicitly configured development backends return a reason in `error.details[0].reason`. A development frontend accepts only known reason codes on the final 401 and on the login page. A second rejection still ends the session under ADR-024. This distinguishes discovery failures from expired sessions while keeping token contents out of redirects.
+
+## ADR-026: Visible planner outcomes and persisted trip recovery
+
+The planner only treats populated validation messages as failures, focuses the first invalid field, and reports API failures beside the submit button. Persisted UUIDs are returned as 32-character hexadecimal IDs; trip reads also accept dashed UUIDs. A queued or running persisted trip without a live event bus is marked failed with an interruption message when read. Completed trips continue to load from the repository after a backend restart.

@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from typing import Any
+from uuid import UUID
 
 import httpx
+from fastapi.testclient import TestClient
 
+from app.api.dependencies import CurrentUser, get_current_user
+from app.config import Settings
+from app.main import create_app
 from app.repositories.trips import SupabasePersistenceError, SupabaseTripRepository, TripRecord
+from app.schemas.plan import FinalPlan
 from app.schemas.trip_request import TripRequest
 
 
@@ -55,6 +61,35 @@ class FakeRestLayer:
                 return httpx.Response(204)
             return httpx.Response(204)
         return httpx.Response(200, json=[])
+
+
+def test_saved_trip_list_ids_open_after_restart_and_orphans_are_interrupted(monkeypatch) -> None:
+    fake = FakeRestLayer()
+    monkeypatch.setattr(httpx, "request", fake.request)
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    record = _record()
+    repository.create(record)
+    plan = FinalPlan(
+        trip_id=record.trip_id, status="completed", currency="INR", summary="Saved journey."
+    )
+    repository.update(record.trip_id, status="completed", final_plan=plan)
+    app = create_app(Settings(_env_file=None, llm_mode="fake"), repository=repository)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=record.user_id, access_token="jwt-a", expires_at=4_000_000_000
+    )
+    with TestClient(app) as client:
+        listed_id = client.get("/api/trips").json()["items"][0]["trip_id"]
+        assert listed_id == record.trip_id
+        for identifier in (listed_id, str(UUID(listed_id))):
+            response = client.get(f"/api/trips/{identifier}")
+            assert response.status_code == 200
+            assert response.json()["final_plan"]["summary"] == "Saved journey."
+            assert client.get(f"/api/trips/{identifier}/stream").status_code == 200
+        repository.update(record.trip_id, status="running", final_plan=None)
+        response = client.get(f"/api/trips/{listed_id}")
+        assert response.json()["status"] == "failed"
+        assert "interrupted" in response.json()["final_plan"]["summary"]
+        assert client.get(f"/api/trips/{listed_id}/stream").status_code == 200
 
 
 def test_supabase_repository_uses_anon_key_and_user_jwt(monkeypatch) -> None:

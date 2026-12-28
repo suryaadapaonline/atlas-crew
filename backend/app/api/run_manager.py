@@ -7,7 +7,7 @@ import re
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from langgraph.graph.state import CompiledStateGraph
 
@@ -437,11 +437,22 @@ class TripRunManager:
     async def get_record(self, repository: TripRepository, trip_id: str) -> TripRecord | None:
         """Read persisted state with a local fallback only after a reported write failure."""
         try:
-            persisted = await asyncio.to_thread(repository.get, trip_id)
-        except Exception:  # noqa: BLE001 - persistence failures may leave a useful local result.
-            persisted = None
+            trip_id = UUID(trip_id).hex
+        except ValueError:
+            return None
         if trip_id in self._persistence_failed:
             return self._local_records.get(trip_id)
+        persisted = await asyncio.to_thread(repository.get, trip_id)
+        if persisted and persisted.status in {"queued", "running"} and trip_id not in self.events:
+            plan = FinalPlan(
+                trip_id=trip_id,
+                status="failed",
+                currency=persisted.request.currency,
+                summary="Planning was interrupted by a backend restart. Delete this trip and start again.",
+            )
+            persisted = await asyncio.to_thread(
+                repository.update, trip_id, status="failed", final_plan=plan
+            )
         return persisted
 
     def _remove_run_locked(self, trip_id: str) -> None:

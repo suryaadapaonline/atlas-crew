@@ -1,8 +1,6 @@
 import { Suspense } from "react";
 import { TripPage } from "@/components/trip-page";
 
-export const instant = false;
-
 export default function TripRoute({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<TripConnecting />}>

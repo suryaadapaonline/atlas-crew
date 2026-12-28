@@ -65,8 +65,10 @@ export function parseMajorAmount(value: string, currency: CreateTripRequest["cur
 
 export function validateTripForm(values: TripFormValues, today: string): TripFormErrors {
   const errors: TripFormErrors = {};
-  errors.origin = cityError(values.origin, "origin");
-  errors.destination = cityError(values.destination, "destination");
+  const originError = cityError(values.origin, "origin");
+  const destinationError = cityError(values.destination, "destination");
+  if (originError) errors.origin = originError;
+  if (destinationError) errors.destination = destinationError;
   if (
     !errors.origin &&
     !errors.destination &&

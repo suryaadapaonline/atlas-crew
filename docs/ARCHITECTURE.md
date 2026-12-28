@@ -106,6 +106,7 @@ flowchart TD
 - Missing or invalid public Supabase settings produce an explicit configuration state on the auth pages and prevent an auth request. Auth failures are mapped by provider code/status; sanitized underlying details are logged only in development. Planning fetch failures identify the configured API origin and the expected frontend CORS origin.
 - Auth uses Supabase SSR cookie storage. The API client obtains the current access token from the Supabase session, sends it as a bearer header, refreshes and retries once after 401, then signs out and routes to login if the retry also returns 401. The fetch-based SSE client uses the same path and never retries a final 401 or a 403.
 - `/trips` reads owner-scoped list results from FastAPI, displays backend budget/total minor units with the response currency, and supports pagination and confirmed deletion. The list response includes currency so the client can format amounts without guessing.
+- Saved-trip links use canonical 32-character hexadecimal IDs. A restarted backend serves completed plans and events from persistence and marks orphaned active runs as interrupted.
 - The Playwright visual suite runs against an in-process test Auth/JWKS fixture and mocked planning API. It saves login, signup, empty/populated dashboard, delete-dialog, planner, live, and finished-plan screenshots at 360px, 768px, and 1280px in both themes. A separate real Supabase + backend flow skips unless `E2E_USER_EMAIL` and `E2E_USER_PASSWORD` are configured.
 
 ### Milestone 2 Implementation Notes

@@ -1,5 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { networkInterfaces } from "node:os";
 import { createServer, type Server } from "node:http";
 import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -7,7 +8,6 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 const viewports = [360, 768, 1280] as const;
 const modes = ["light", "dark"] as const;
 const screenshotDirectory = path.resolve(process.cwd(), "..", "docs", "screenshots");
-const apiOrigin = "http://127.0.0.1:8000";
 const authOrigin = "http://127.0.0.1:54321";
 test.skip(
   process.env.E2E_REAL_AUTH === "1",
@@ -27,26 +27,62 @@ const authUser = {
 let authServer: Server;
 let privateKeyPem: string;
 let publicJwk: Record<string, unknown>;
+const signingKeyId = `atlas-visual-test-key-${process.pid}`;
 
 test.beforeAll(async () => {
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   privateKeyPem = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
   publicJwk = {
     ...(pair.publicKey.export({ format: "jwk" }) as Record<string, unknown>),
-    kid: "atlas-visual-test-key",
+    kid: signingKeyId,
     alg: "RS256",
     use: "sig",
   };
-  authServer = createServer((request, response) => {
+  authServer = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", authOrigin);
-    response.setHeader("Access-Control-Allow-Origin", "*");
+    response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
+    response.setHeader("Access-Control-Allow-Credentials", "true");
     response.setHeader(
       "Access-Control-Allow-Headers",
-      "apikey, authorization, content-type, x-client-info",
+      "apikey, authorization, content-type, idempotency-key, x-client-info, x-supabase-api-version",
     );
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     if (request.method === "OPTIONS") {
       response.writeHead(204).end();
+      return;
+    }
+    if (
+      url.pathname.startsWith("/api/trips") &&
+      (request.method === "POST" || /\/api\/trips\/[a-f0-9]{32}(?:\/stream)?$/.test(url.pathname))
+    ) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const upstream = await fetch(`http://127.0.0.1:8001${url.pathname}${url.search}`, {
+        method: request.method,
+        headers: {
+          Authorization: request.headers.authorization ?? "",
+          "Content-Type": "application/json",
+        },
+        body: request.method === "POST" ? Buffer.concat(chunks).toString() : undefined,
+      });
+      response.writeHead(upstream.status, {
+        "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+      });
+      response.end(await upstream.text());
+      return;
+    }
+    // Serve the guard over HTTP. Browser routing disables the cache in Chromium,
+    // which makes Next.js skip the development prerender checks we want to run.
+    if (request.method === "GET" && url.pathname === "/api/trips") {
+      response
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ items: [savedTrip], offset: 0, limit: 12 }));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/trips/finished") {
+      response
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify(finishedTrip));
       return;
     }
     if (url.pathname.endsWith("/.well-known/jwks.json")) {
@@ -89,6 +125,118 @@ test.afterAll(async () => {
   await new Promise<void>((resolve, reject) =>
     authServer.close((error) => (error ? reject(error) : resolve())),
   );
+});
+
+test.afterEach(async () => {
+  const errors = await readFile(
+    `node_modules/.cache/atlas-next-${test.info().project.name}.errors.log`,
+    "utf8",
+  );
+  expect(errors, "Next.js server errors").toBe("");
+});
+
+test("protected routes render with a session and redirect guests without sending protected UI", async ({
+  browser,
+  page,
+}) => {
+  const browserErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  await page.goto("/login?next=%2Ftrips");
+  await page.getByLabel("Email").fill(authUser.email);
+  await page.getByLabel("Password").fill("Visual-test-password-42");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL("/trips");
+  await expect(page.getByRole("heading", { name: "Goa" })).toBeVisible();
+  await page.getByRole("link", { name: "Plan a trip" }).click();
+  await expect(page).toHaveURL("/trips/new");
+
+  const routes = [
+    ["/trips/new", "Where would you like to go?"],
+    ["/trips/finished", "Your journey"],
+    ["/trips", "Goa"],
+  ] as const;
+  await expect(page.getByRole("heading", { name: routes[0][1] })).toBeVisible();
+  await assertNoNextErrorOverlay(page);
+  for (const [pathname, heading] of routes) {
+    const response = await page.goto(pathname);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await assertNoNextErrorOverlay(page);
+  }
+  expect(browserErrors, "Browser errors on authenticated routes").toEqual([]);
+
+  const guest = await browser.newContext();
+  try {
+    for (const [pathname, heading] of routes) {
+      const target = `${pathname}?from=guard`;
+      const response = await guest.request.get(new URL(target, page.url()).href, {
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(307);
+      const location = new URL(response.headers().location, response.url());
+      expect(location.pathname).toBe("/login");
+      expect(location.searchParams.get("next")).toBe(target);
+      expect(await response.text()).not.toContain(heading);
+    }
+  } finally {
+    await guest.close();
+  }
+});
+
+test("protected routes submit invalid and valid planner forms through the real backend", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto("/login?next=%2Ftrips%2Fnew");
+  await page.getByLabel("Email").fill(authUser.email);
+  await page.getByLabel("Password").fill("Visual-test-password-42");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("button", { name: "Build my trip" })).toBeVisible();
+  await page.getByRole("button", { name: "Build my trip" }).click();
+  await expect(page.getByText("Please correct the following fields.")).toBeVisible();
+  await expect(page.getByLabel("Starting city")).toBeFocused();
+  await page.getByLabel("Starting city").fill("Bengaluru");
+  await page.getByLabel("Destination", { exact: true }).fill("Goa");
+  await page.getByLabel("Depart on").fill("2028-06-10");
+  await page.getByLabel("Return on").fill("2028-06-14");
+  await page.getByLabel("Total budget").fill("90000");
+  await page.getByRole("button", { name: "Build my trip" }).click();
+  await expect(page).toHaveURL(/\/trips\/[a-f0-9]{32}$/);
+  await expect(page.getByRole("heading", { name: "Your journey" })).toBeVisible();
+  await assertNoNextErrorOverlay(page);
+  expect(errors).toEqual([]);
+});
+
+test("planner form hydrates on localhost, loopback IP, and LAN IP", async ({ page }) => {
+  test.skip(test.info().project.name !== "development");
+  const lan = Object.values(networkInterfaces()).flatMap((entries) =>
+    (entries ?? [])
+      .filter((entry) => entry.family === "IPv4" && !entry.internal)
+      .map((entry) => entry.address),
+  )[0];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  for (const host of ["localhost", "127.0.0.1", ...(lan ? [lan] : [])]) {
+    await page.goto(`http://${host}:3010/login?next=%2Ftrips%2Fnew`);
+    await page.getByLabel("Email").fill(authUser.email);
+    await page.getByLabel("Password").fill("Visual-test-password-42");
+    await page.getByRole("button", { name: "Log in" }).click();
+    await expect(page.getByRole("button", { name: "Build my trip" })).toBeVisible();
+    await page.getByRole("button", { name: "Build my trip" }).click();
+    await expect(page.getByText("Please correct the following fields.")).toBeVisible();
+    await assertNoNextErrorOverlay(page);
+  }
+  expect(errors).toEqual([]);
 });
 
 test("landing, planner, live trip and finished plan fit at all supported sizes and themes", async ({
@@ -208,7 +356,7 @@ test("a second 401 redirects to collapsed verification details in development", 
   page,
 }) => {
   let attempts = 0;
-  await page.route(`${apiOrigin}/api/trips**`, async (route) => {
+  await page.route(`${authOrigin}/api/trips**`, async (route) => {
     attempts += 1;
     await route.fulfill({
       status: 401,
@@ -257,6 +405,7 @@ async function assertNoNextErrorOverlay(page: Page): Promise<void> {
 }
 
 async function saveScreenshot(page: Page, name: string): Promise<void> {
+  await assertNoNextErrorOverlay(page);
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   await page.mouse.move(-1, -1);
   await page.screenshot({
@@ -270,7 +419,7 @@ async function installTripMocks(
   context: BrowserContext,
   dashboardMode: () => "empty" | "populated",
 ): Promise<void> {
-  await context.route(`${apiOrigin}/api/trips**`, async (route) => {
+  await context.route(`${authOrigin}/api/trips**`, async (route) => {
     const url = new URL(route.request().url());
     const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" };
     if (url.pathname === "/api/trips" && route.request().method() === "GET") {
@@ -353,11 +502,7 @@ async function installTripMocks(
       await route.fulfill({
         status: 200,
         headers,
-        body: JSON.stringify({
-          trip_id: "finished",
-          status: "completed",
-          final_plan: finishedPlan,
-        }),
+        body: JSON.stringify(finishedTrip),
       });
       return;
     }
@@ -372,7 +517,7 @@ async function installTripMocks(
 function createVisualJwt(privateKey: string): string {
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const header = encode({ alg: "RS256", kid: "atlas-visual-test-key", typ: "JWT" });
+  const header = encode({ alg: "RS256", kid: signingKeyId, typ: "JWT" });
   const payload = encode({
     iss: `${authOrigin}/auth/v1`,
     aud: "authenticated",
@@ -500,4 +645,10 @@ const finishedPlan = {
   revision_history: [],
   warnings: [],
   suggestions: [],
+};
+
+const finishedTrip = {
+  trip_id: "finished",
+  status: "completed",
+  final_plan: finishedPlan,
 };
