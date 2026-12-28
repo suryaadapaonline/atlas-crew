@@ -369,7 +369,17 @@ class SupabaseTripRepository:
         self._request("DELETE", "itinerary_items", params={"trip_id": f"eq.{uuid_id}"})
         items = self._itinerary_rows(uuid_id, existing.user_id, final_plan)
         if items:
-            self._request("POST", "itinerary_items", json=items, prefer="return=minimal")
+            try:
+                self._request("POST", "itinerary_items", json=items, prefer="return=minimal")
+            except SupabasePersistenceError:
+                failures = []
+                for item in items:
+                    try:
+                        self._request("POST", "itinerary_items", json=item, prefer="return=minimal")
+                    except SupabasePersistenceError as exc:
+                        failures.append(exc)
+                if failures:
+                    raise failures[0]
 
     @staticmethod
     def _itinerary_rows(trip_id: str, user_id: str, plan: FinalPlan) -> list[dict[str, Any]]:
@@ -402,7 +412,8 @@ class SupabaseTripRepository:
                     "end_time": item.end_time, "cost_minor": item.cost_minor,
                     "provider": item.source, "external_ref": item.candidate_id,
                 })
-        return rows
+        columns = sorted(set().union(*(row.keys() for row in rows))) if rows else []
+        return [{column: row.get(column) for column in columns} for row in rows]
 
     def persist_events(self, trip_id: str, events: list[dict[str, Any]]) -> None:
         if not events:
@@ -418,13 +429,19 @@ class SupabaseTripRepository:
             }
             for event in events
         ]
-        self._request(
-            "POST",
-            "agent_logs",
-            params={"on_conflict": "trip_id,seq"},
-            json=rows,
-            prefer="resolution=ignore-duplicates,return=minimal",
-        )
+        params = {"on_conflict": "trip_id,seq"}
+        prefer = "resolution=ignore-duplicates,return=minimal"
+        try:
+            self._request("POST", "agent_logs", params=params, json=rows, prefer=prefer)
+        except SupabasePersistenceError:
+            failures = []
+            for row in rows:
+                try:
+                    self._request("POST", "agent_logs", params=params, json=row, prefer=prefer)
+                except SupabasePersistenceError as exc:
+                    failures.append(exc)
+            if failures:
+                raise failures[0]
 
     def get_events(self, trip_id: str, after_seq: int) -> list[dict[str, Any]]:
         rows = self._request(

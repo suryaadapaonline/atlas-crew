@@ -7,6 +7,7 @@ import re
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 from langgraph.graph.state import CompiledStateGraph
@@ -295,6 +296,10 @@ class TripRunManager:
                     "It may be unavailable after the server restarts."
                 )
                 final_plan = self._with_warning(final_plan, warning)
+                if self.settings.app_env == "development":
+                    final_plan = final_plan.model_copy(
+                        update={"development_details": persistence_failures}
+                    )
                 record.final_plan = final_plan
                 warning_events.append(
                     AgentEvent(
@@ -336,10 +341,14 @@ class TripRunManager:
                     repository.persist_events, record.trip_id, complete_event_batch
                 )
             except Exception as exc:  # noqa: BLE001 - event storage is non-blocking to planning.
-                _log_stage_failure("persist_agent_logs", exc)
+                failure = _log_stage_failure("persist_agent_logs", exc)
                 self._persistence_failed.add(record.trip_id)
                 warning = "The plan finished, but its live history could not be fully saved."
                 final_plan = self._with_warning(final_plan, warning)
+                if self.settings.app_env == "development":
+                    final_plan = final_plan.model_copy(
+                        update={"development_details": [*final_plan.development_details, failure]}
+                    )
                 record.final_plan = final_plan
                 self._local_records[record.trip_id] = record
                 try:
@@ -441,7 +450,7 @@ class TripRunManager:
         except ValueError:
             return None
         if trip_id in self._persistence_failed:
-            return self._local_records.get(trip_id)
+            return self._public_record(self._local_records.get(trip_id))
         persisted = await asyncio.to_thread(repository.get, trip_id)
         if persisted and persisted.status in {"queued", "running"} and trip_id not in self.events:
             plan = FinalPlan(
@@ -453,7 +462,20 @@ class TripRunManager:
             persisted = await asyncio.to_thread(
                 repository.update, trip_id, status="failed", final_plan=plan
             )
-        return persisted
+        return self._public_record(persisted)
+
+    def _public_record(self, record: TripRecord | None) -> TripRecord | None:
+        if (
+            record is not None
+            and record.final_plan is not None
+            and self.settings.app_env != "development"
+            and record.final_plan.development_details
+        ):
+            return replace(
+                record,
+                final_plan=record.final_plan.model_copy(update={"development_details": []}),
+            )
+        return record
 
     def _remove_run_locked(self, trip_id: str) -> None:
         self.events.pop(trip_id, None)

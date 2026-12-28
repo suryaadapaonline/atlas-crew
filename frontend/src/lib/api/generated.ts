@@ -286,6 +286,10 @@ export interface components {
       revision_history?: components["schemas"]["RevisionRecord"][];
       /** Warnings */
       warnings?: string[];
+      /** Development Details */
+      development_details?: {
+        [key: string]: string | number | null;
+      }[];
       /** Suggestions */
       suggestions?: string[];
     };

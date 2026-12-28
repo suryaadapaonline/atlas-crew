@@ -10,7 +10,7 @@ export function DemoDataBadge({ source, quiet = false }: { source: string; quiet
     >
       {quiet ? (
         <>
-          Demo<span className="sr-only"> data</span>
+          Demo <span className="sr-only">data</span>
         </>
       ) : (
         "Demo data"

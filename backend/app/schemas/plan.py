@@ -193,4 +193,5 @@ class FinalPlan(BaseModel):
     revision_count: int = Field(default=0, ge=0)
     revision_history: list[RevisionRecord] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    development_details: list[dict[str, str | int | None]] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)

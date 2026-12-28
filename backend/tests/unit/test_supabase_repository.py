@@ -13,7 +13,8 @@ from app.api.dependencies import CurrentUser, get_current_user
 from app.config import Settings
 from app.main import create_app
 from app.repositories.trips import SupabasePersistenceError, SupabaseTripRepository, TripRecord
-from app.schemas.plan import FinalPlan
+from app.schemas.candidates import StayCandidate
+from app.schemas.plan import ActivityItem, DayPlan, FinalPlan
 from app.schemas.trip_request import TripRequest
 
 
@@ -251,3 +252,60 @@ def test_postgrest_error_preserves_safe_diagnostic_fields(monkeypatch) -> None:
         assert error.hint == "compare auth.uid() to user_id"
     else:
         raise AssertionError("Expected the structured PostgREST failure.")
+
+
+def test_itinerary_batch_has_uniform_columns_and_retries_each_row(monkeypatch) -> None:
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    record = _record()
+    monkeypatch.setattr(repository, "get", lambda _trip_id: record)
+    plan = FinalPlan(
+        trip_id=record.trip_id, status="completed", currency="INR", summary="A trip.",
+        selected_stay=StayCandidate(
+            id="stay-1", name="Test stay", neighborhood="Panjim", lat=15.49, lon=73.83,
+            rating=4, nightly_rate_minor=100, total_price_minor=300, currency="INR", tier="budget",
+        ),
+        day_plans=[DayPlan(
+            day_index=1, date=record.request.start_date, theme="A day",
+            items=[ActivityItem(
+                candidate_id="activity-1", name="A walk", category="nature", neighborhood="Panjim",
+                lat=15.49, lon=73.83, slot="morning", start_time="09:00", end_time="10:00",
+                duration_minutes=60, cost_minor=0,
+            )],
+        )],
+    )
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    def request(method: str, table: str, **kwargs: Any) -> None:
+        calls.append((method, table, kwargs))
+        if method == "POST" and isinstance(kwargs["json"], list):
+            raise SupabasePersistenceError(status_code=400, code="PGRST102", message="batch rejected")
+
+    monkeypatch.setattr(repository, "_request", request)
+    repository.persist_itinerary_items(record.trip_id, plan)
+    batch = next(kwargs["json"] for method, table, kwargs in calls if method == "POST" and table == "itinerary_items" and isinstance(kwargs["json"], list))
+    assert len(batch) == 2
+    assert set(batch[0]) == set(batch[1])
+    assert batch[0]["start_time"] is None
+    assert batch[1]["start_time"] == "09:00"
+    assert len([1 for method, table, kwargs in calls if method == "POST" and table == "itinerary_items" and isinstance(kwargs["json"], dict)]) == 2
+
+
+def test_agent_log_batch_retries_rows_with_same_conflict_preference(monkeypatch) -> None:
+    repository = SupabaseTripRepository("https://example.supabase.co", "anon-only", "jwt-a")
+    calls: list[dict[str, Any]] = []
+
+    def request(_method: str, _table: str, **kwargs: Any) -> None:
+        calls.append(kwargs)
+        if isinstance(kwargs["json"], list):
+            raise SupabasePersistenceError(status_code=503, code="PGRST503", message="batch failed")
+
+    monkeypatch.setattr(repository, "_request", request)
+    events = [
+        {"user_id": "owner", "seq": seq, "agent": "system", "event_type": "warning",
+         "revision_no": 0, "timestamp": "2026-01-01T00:00:00Z"}
+        for seq in (1, 2)
+    ]
+    repository.persist_events("d1f307efe7df46fcbad157fc00c7a0e8", events)
+    assert len(calls) == 3
+    assert all(call["params"] == {"on_conflict": "trip_id,seq"} for call in calls)
+    assert all(call["prefer"] == "resolution=ignore-duplicates,return=minimal" for call in calls)

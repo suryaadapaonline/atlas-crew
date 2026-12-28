@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FinishedPlan, TerminalStatus } from "@/components/trip-page";
+import { DemoDataBadge } from "@/components/demo-data-badge";
 import { initialTripViewState, reduceEvents } from "@/lib/events";
 import { terminalEventFixtures } from "./fixtures/terminal-events";
 
@@ -155,5 +156,44 @@ describe("trip terminal page states", () => {
     );
     expect(productionMarkup).not.toContain("Technical details (development only)");
     expect(productionMarkup).not.toContain("persist_agent_logs");
+  });
+
+  it("shows persistence warning diagnostics only in development", () => {
+    const plan = {
+      trip_id: "test-trip",
+      status: "completed" as const,
+      currency: "INR" as const,
+      summary: "Saved locally.",
+      revision_count: 0,
+      warnings: ["The plan finished, but part of the trip could not be saved."],
+      development_details: [
+        {
+          stage: "persist_itinerary_items",
+          status_code: 400,
+          postgres_code: "PGRST102",
+          message: "Rows must have the same columns",
+          details: "test detail",
+          hint: "test hint",
+        },
+      ],
+    };
+    vi.stubEnv("NODE_ENV", "development");
+    const development = renderToStaticMarkup(createElement(FinishedPlan, { plan }));
+    expect(development).toContain("Technical details (development only)");
+    expect(development).toContain("persist_itinerary_items");
+    expect(development).toContain("test hint");
+    vi.stubEnv("NODE_ENV", "production");
+    const production = renderToStaticMarkup(createElement(FinishedPlan, { plan }));
+    expect(production).not.toContain("Technical details (development only)");
+    expect(production).not.toContain("PGRST102");
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps a separator in quiet demo badges", () => {
+    const markup = renderToStaticMarkup(
+      createElement(DemoDataBadge, { source: "mock", quiet: true }),
+    );
+    expect(markup).toContain("Demo <span");
+    expect(markup).toContain(">data</span>");
   });
 });

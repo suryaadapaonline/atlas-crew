@@ -110,7 +110,9 @@ export function TripPage({ tripId }: { tripId: string }) {
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brass">
             Your travel desk
           </p>
-          <h1 className="mt-2 font-serif text-4xl tracking-tight text-ink">Trip in progress</h1>
+          <h1 className="mt-2 font-serif text-4xl tracking-tight text-ink">
+            {tripHeading(status)}
+          </h1>
           <p className="mt-2 text-sm text-ink-muted">
             Reference <span className="font-mono">{tripId}</span>
           </p>
@@ -503,7 +505,26 @@ function SuggestionList({ suggestions }: { suggestions: string[] }) {
   );
 }
 
-function WarningList({ warnings }: { warnings: string[] }) {
+function tripHeading(status: TripStatus): string {
+  const headings: Record<TripStatus, string> = {
+    queued: "Your trip is queued",
+    running: "Trip in progress",
+    completed: "Your plan is ready",
+    infeasible: "This trip needs a budget change",
+    over_budget: "Your plan is over budget",
+    degraded: "Your draft plan is ready",
+    failed: "Planning was interrupted",
+  };
+  return headings[status];
+}
+
+function WarningList({
+  warnings,
+  developmentDetails,
+}: {
+  warnings: string[];
+  developmentDetails?: FinalPlan["development_details"];
+}) {
   return (
     <section className="mt-6 rounded-lg border border-warning-text bg-warning-tint p-4 text-warning-text">
       <h2 className="font-semibold">A few things to know</h2>
@@ -512,6 +533,27 @@ function WarningList({ warnings }: { warnings: string[] }) {
           <li key={warning}>{warning}</li>
         ))}
       </ul>
+      {process.env.NODE_ENV === "development" && developmentDetails?.length ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            Technical details (development only)
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {developmentDetails.map((detail, index) => (
+              <li key={`${detail.stage}-${index}`}>
+                {Object.entries(detail)
+                  .filter(([, value]) => value !== null)
+                  .map(([key, value]) => (
+                    <p key={key}>
+                      <span className="font-semibold">{key.replaceAll("_", " ")}:</span>{" "}
+                      {String(value)}
+                    </p>
+                  ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -672,7 +714,9 @@ export function FinishedPlan({ plan }: { plan: FinalPlan }) {
         </article>
       ))}
       {plan.budget_report && <BudgetPanel plan={plan} history={[]} />}
-      {plan.warnings && plan.warnings.length > 0 && <WarningList warnings={plan.warnings} />}
+      {plan.warnings && plan.warnings.length > 0 && (
+        <WarningList warnings={plan.warnings} developmentDetails={plan.development_details} />
+      )}
       {plan.suggestions && plan.suggestions.length > 0 && (
         <SuggestionList suggestions={plan.suggestions} />
       )}

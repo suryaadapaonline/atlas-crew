@@ -606,6 +606,38 @@ def test_each_final_persistence_stage_is_non_blocking_and_logged(
     assert failed_stage in caplog.text
     assert "42501" in caplog.text
     assert "test stage failure" in caplog.text
+    detail = result["final_plan"]["development_details"][0]
+    assert detail["stage"] == failed_stage
+    assert detail["status_code"] == 403
+    assert detail["postgres_code"] == "42501"
+    assert detail["message"] == "row level security denied"
+    assert detail["details"] == "test stage failure"
+    assert detail["hint"] == "check policy"
+
+
+def test_production_trip_read_hides_persisted_development_diagnostics() -> None:
+    from app.api.run_manager import TripRunManager
+    from app.repositories.trips import TripRecord
+    from app.schemas.plan import FinalPlan
+    from app.schemas.trip_request import TripRequest
+
+    request = TripRequest.model_validate(_request_payload())
+    record = TripRecord(
+        trip_id="d1f307efe7df46fcbad157fc00c7a0e8",
+        user_id="73c23cae-8dd4-4d7b-8112-41d898fb5212",
+        request=request,
+        final_plan=FinalPlan(
+            trip_id="d1f307efe7df46fcbad157fc00c7a0e8",
+            status="completed", currency="INR", summary="Saved trip.",
+            development_details=[{"stage": "persist_agent_logs", "message": "test detail"}],
+        ),
+    )
+    manager = TripRunManager(_settings(app_env="production"))
+    public = manager._public_record(record)
+    assert public is not None and public.final_plan is not None
+    assert public.final_plan.development_details == []
+    assert record.final_plan is not None
+    assert record.final_plan.development_details
 
 
 def test_running_status_persistence_failure_does_not_stop_graph(caplog) -> None:

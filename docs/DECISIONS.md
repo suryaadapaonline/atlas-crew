@@ -108,3 +108,7 @@ The verifier logs a reason and bounded diagnostic fields. Only explicitly config
 ## ADR-026: Visible planner outcomes and persisted trip recovery
 
 The planner only treats populated validation messages as failures, focuses the first invalid field, and reports API failures beside the submit button. Persisted UUIDs are returned as 32-character hexadecimal IDs; trip reads also accept dashed UUIDs. A queued or running persisted trip without a live event bus is marked failed with an interruption message when read. Completed trips continue to load from the repository after a backend restart.
+
+## ADR-027: Persistence Recovery and Development Diagnostics
+
+PostgREST bulk inserts use a uniform set of keys, with absent itinerary fields sent as null. The final plan is written before itinerary rows, status, and logs so a partial save can still reopen. If an itinerary or log batch fails, each row is attempted once separately; log retries retain the `on_conflict=trip_id,seq` target and duplicate-ignore preference. A completed plan remains available with a generic save warning if any write fails. In development, the warning carries sanitized stage, HTTP status, Postgres code, message, details, and hint in a collapsed frontend section. Production trip reads remove those diagnostics, including on records originally saved in development. This gives developers the failing PostgREST response without showing credentials or changing the user's plan status.
