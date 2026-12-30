@@ -60,6 +60,7 @@ def make_stay_agent_node(
                 code=exc.code,
                 message=str(exc),
                 recoverable=True,
+                retryable=exc.code in {"timeout", "rate_limit"},
             )
             events.append(
                 make_event(
@@ -179,7 +180,6 @@ def make_stay_agent_node(
         )
         update = {"stay_result": result, "events": events}
         if "stay" in state.get("pending_retries", []):
-            update["pending_retries"] = []
             update["retry_succeeded"] = ["stay"]
         return update
 

@@ -1,0 +1,30 @@
+{
+  "ci_count": 60,
+  "ci_thresholds": {
+    "avoidable_minimum_pass": 1.0,
+    "budget_adherence": 1.0,
+    "invariant_pass": 0.5490196078431373,
+    "precision": 1.0,
+    "probe_oracle_agreement": 1.0,
+    "recall": 1.0
+  },
+  "count": 300,
+  "fault_recovery": {
+    "empty_persistent": 0.0,
+    "empty_transient": 0.0,
+    "rate_limit_persistent": 0.0,
+    "rate_limit_transient": 1.0,
+    "timeout_persistent": 0.0,
+    "timeout_transient": 1.0
+  },
+  "seed": 1,
+  "sha256": "bfc6a46441d33322e412f46ab60a142f278577f4b61add2c993abf47c8e7caed",
+  "thresholds": {
+    "avoidable_minimum_pass": 0.9865771812080537,
+    "budget_adherence": 1.0,
+    "invariant_pass": 0.6070038910505836,
+    "precision": 1.0,
+    "probe_oracle_agreement": 1.0,
+    "recall": 1.0
+  }
+}

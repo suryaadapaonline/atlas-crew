@@ -163,9 +163,11 @@ def sequence_itinerary(
             cur_lon = chosen[-1].lon if chosen else anchor_lon
             ordered = sorted(
                 remaining,
-                key=lambda c: haversine_km(cur_lat, cur_lon, c.lat, c.lon)
-                if selected_stay
-                else 0.0,
+                key=lambda c: (
+                    SLOT_DEFAULT_START_MINUTES[_slot_for_candidate(c, len(chosen))]
+                    if target_count <= required_counts.get(day_idx, 0) else 0,
+                    haversine_km(cur_lat, cur_lon, c.lat, c.lon) if selected_stay else 0.0,
+                ),
             )
             picked: ActivityCandidate | None = None
             for candidate in ordered:

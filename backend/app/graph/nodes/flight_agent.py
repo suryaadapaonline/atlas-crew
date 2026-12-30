@@ -70,6 +70,7 @@ def make_flight_agent_node(
                 code=exc.code,
                 message=str(exc),
                 recoverable=True,
+                retryable=exc.code in {"timeout", "rate_limit"},
             )
             events.append(
                 make_event(
@@ -189,7 +190,6 @@ def make_flight_agent_node(
         )
         update = {"flight_result": result, "events": events}
         if "flights" in state.get("pending_retries", []):
-            update["pending_retries"] = []
             update["retry_succeeded"] = ["flights"]
         return update
 

@@ -1,0 +1,3325 @@
+{
+  "adversarial": {
+    "changed": [],
+    "runs": 60
+  },
+  "count": 60,
+  "determinism": true,
+  "fault_rate": 0.25,
+  "faults": {
+    "empty": {
+      "degraded": 1.0,
+      "outcomes": {
+        "degraded": 15
+      },
+      "runs": 15,
+      "unhandled": 0
+    },
+    "rate_limit": {
+      "degraded": 1.0,
+      "outcomes": {
+        "degraded": 15
+      },
+      "runs": 15,
+      "unhandled": 0
+    },
+    "timeout": {
+      "degraded": 1.0,
+      "outcomes": {
+        "degraded": 15
+      },
+      "runs": 15,
+      "unhandled": 0
+    }
+  },
+  "fixed_today": "2027-01-01",
+  "metrics": {
+    "budget_adherence": 1.0,
+    "disagreements": [],
+    "invariant_pass": 0.6875,
+    "outcomes": {
+      "completed": 48,
+      "infeasible": 12
+    },
+    "precision": 1.0,
+    "recall": 1.0,
+    "revisions": {
+      "max": 1,
+      "mean": 0.36666666666666664,
+      "median": 0.0,
+      "p95": 1
+    },
+    "utilization": 0.8498746674463443,
+    "violations": {
+      "full_day_minimum": 15
+    }
+  },
+  "scenarios": [
+    {
+      "budget": 5297701,
+      "costs": {},
+      "exception": null,
+      "floor": 5821650,
+      "id": "eval-1-0000",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 5297701,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-03-09",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-06",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 5722710,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 2754000,
+        "flights_minor": 1418310,
+        "stay_minor": 1550400
+      },
+      "exception": null,
+      "floor": 5722710,
+      "id": "eval-1-0001",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 5722710,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-07-24",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-16",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-07-16",
+        "stay-budget-1-jaipur",
+        [
+          "act-jaipur-9",
+          "act-jaipur-11",
+          "act-jaipur-12",
+          "act-jaipur-13",
+          "act-jaipur-14",
+          "act-jaipur-15",
+          "act-jaipur-8",
+          "act-jaipur-10",
+          "act-jaipur-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 5722710,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 10313719,
+      "costs": {
+        "activities_minor": 2065500,
+        "daily_living_minor": 1377000,
+        "flights_minor": 2990810,
+        "stay_minor": 3488400
+      },
+      "exception": null,
+      "floor": 7473710,
+      "id": "eval-1-0002",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 10313719,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-05-18",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-10",
+        "travelers": 1
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-2-2027-05-10",
+        "stay-budget-1-tokyo",
+        [
+          "act-tokyo-10",
+          "act-tokyo-2",
+          "act-tokyo-7",
+          "act-tokyo-13",
+          "act-tokyo-12",
+          "act-tokyo-4",
+          "act-tokyo-11",
+          "act-tokyo-6",
+          "act-tokyo-5",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-3",
+          "act-tokyo-15",
+          "act-tokyo-9",
+          "act-tokyo-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 9921710,
+      "violations": []
+    },
+    {
+      "budget": 13712880,
+      "costs": {
+        "activities_minor": 1232500,
+        "daily_living_minor": 1224000,
+        "flights_minor": 3829165,
+        "stay_minor": 4831400
+      },
+      "exception": null,
+      "floor": 6856440,
+      "id": "eval-1-0003",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 13712880,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-03-05",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-26",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-02-26",
+        "stay-budget-2-paris",
+        [
+          "act-paris-8",
+          "act-paris-7",
+          "act-paris-12",
+          "act-paris-10",
+          "act-paris-11",
+          "act-paris-5",
+          "act-paris-2",
+          "act-paris-3",
+          "act-paris-14",
+          "act-paris-4",
+          "act-paris-1",
+          "act-paris-6",
+          "act-paris-9",
+          "act-paris-15",
+          "act-paris-13"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 11117065,
+      "violations": []
+    },
+    {
+      "budget": 24253560,
+      "costs": {
+        "activities_minor": 1689800,
+        "daily_living_minor": 2754000,
+        "flights_minor": 3361410,
+        "stay_minor": 5712000
+      },
+      "exception": null,
+      "floor": 6063390,
+      "id": "eval-1-0004",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 24253560,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-02-10",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-02",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-02-02",
+        "stay-mid-2-bali",
+        [
+          "act-bali-16",
+          "act-bali-9",
+          "act-bali-8",
+          "act-bali-2",
+          "act-bali-4",
+          "act-bali-5",
+          "act-bali-1",
+          "act-bali-13",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12",
+          "act-bali-7",
+          "act-bali-14",
+          "act-bali-17",
+          "act-bali-15",
+          "act-bali-10",
+          "act-bali-11",
+          "act-bali-6"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 13517210,
+      "violations": []
+    },
+    {
+      "budget": 8116112,
+      "costs": {},
+      "exception": null,
+      "floor": 10967720,
+      "id": "eval-1-0005",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 8116112,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-06-01",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-23",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 5734822,
+      "costs": {
+        "activities_minor": 266475,
+        "daily_living_minor": 1071000,
+        "flights_minor": 2301375,
+        "stay_minor": 1841100
+      },
+      "exception": null,
+      "floor": 5213475,
+      "id": "eval-1-0006",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 5734822,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-06-03",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-28",
+        "travelers": 1
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-05-28",
+        "stay-budget-1-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-9",
+          "act-seoul-8",
+          "act-seoul-5",
+          "act-seoul-4",
+          "act-seoul-3",
+          "act-seoul-2",
+          "act-seoul-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 5479950,
+      "violations": []
+    },
+    {
+      "budget": 7064662,
+      "costs": {
+        "activities_minor": 524875,
+        "daily_living_minor": 1071000,
+        "flights_minor": 3286780,
+        "stay_minor": 1841100
+      },
+      "exception": null,
+      "floor": 5194605,
+      "id": "eval-1-0007",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 7064662,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-03-25",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-19",
+        "travelers": 1
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-03-19",
+        "stay-budget-1-nairobi",
+        [
+          "act-nairobi-14",
+          "act-nairobi-3",
+          "act-nairobi-13",
+          "act-nairobi-12",
+          "act-nairobi-2",
+          "act-nairobi-11",
+          "act-nairobi-10",
+          "act-nairobi-9",
+          "act-nairobi-8",
+          "act-nairobi-6",
+          "act-nairobi-5",
+          "act-nairobi-4",
+          "act-nairobi-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 6723755,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 15158900,
+      "costs": {
+        "activities_minor": 1922700,
+        "daily_living_minor": 2754000,
+        "flights_minor": 4434195,
+        "stay_minor": 3094000
+      },
+      "exception": null,
+      "floor": 7579450,
+      "id": "eval-1-0008",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 15158900,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-07-26",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-21",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-07-21",
+        "stay-budget-2-goa",
+        [
+          "act-goa-9",
+          "act-goa-12",
+          "act-goa-8",
+          "act-goa-14",
+          "act-goa-5",
+          "act-goa-10",
+          "act-goa-2",
+          "act-goa-11",
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-3",
+          "act-goa-6",
+          "act-goa-16",
+          "act-goa-4",
+          "act-goa-7"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 12204895,
+      "violations": []
+    },
+    {
+      "budget": 14546220,
+      "costs": {
+        "activities_minor": 816000,
+        "daily_living_minor": 1377000,
+        "flights_minor": 1588650,
+        "stay_minor": 4896000
+      },
+      "exception": null,
+      "floor": 3636555,
+      "id": "eval-1-0009",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 14546220,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-06-17",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-09",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-06-09",
+        "stay-mid-2-jaipur",
+        [
+          "act-jaipur-9",
+          "act-jaipur-11",
+          "act-jaipur-12",
+          "act-jaipur-13",
+          "act-jaipur-14",
+          "act-jaipur-15",
+          "act-jaipur-4",
+          "act-jaipur-8",
+          "act-jaipur-1",
+          "act-jaipur-5",
+          "act-jaipur-10",
+          "act-jaipur-2",
+          "act-jaipur-6",
+          "act-jaipur-3",
+          "act-jaipur-7"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 8677650,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 8845414,
+      "costs": {},
+      "exception": null,
+      "floor": 13608330,
+      "id": "eval-1-0010",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 8845414,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-07-24",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-20",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 7850622,
+      "costs": {
+        "activities_minor": 468350,
+        "daily_living_minor": 1224000,
+        "flights_minor": 4707980,
+        "stay_minor": 1405050
+      },
+      "exception": null,
+      "floor": 7337030,
+      "id": "eval-1-0011",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 7850622,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-06-13",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-10",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-06-10",
+        "stay-budget-1-paris",
+        [
+          "act-paris-3",
+          "act-paris-8",
+          "act-paris-12",
+          "act-paris-10",
+          "act-paris-6",
+          "act-paris-1",
+          "act-paris-2",
+          "act-paris-15",
+          "act-paris-9",
+          "act-paris-13",
+          "act-paris-11",
+          "act-paris-14"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 7805380,
+      "violations": []
+    },
+    {
+      "budget": 5954969,
+      "costs": {
+        "activities_minor": 535500,
+        "daily_living_minor": 1530000,
+        "flights_minor": 750295,
+        "stay_minor": 2034900
+      },
+      "exception": null,
+      "floor": 4315195,
+      "id": "eval-1-0012",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 5954969,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-02-16",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-07",
+        "travelers": 1
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-02-07",
+        "stay-budget-1-bali",
+        [
+          "act-bali-17",
+          "act-bali-15",
+          "act-bali-10",
+          "act-bali-11",
+          "act-bali-9",
+          "act-bali-13",
+          "act-bali-5",
+          "act-bali-1",
+          "act-bali-2",
+          "act-bali-8",
+          "act-bali-16",
+          "act-bali-4",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12",
+          "act-bali-7",
+          "act-bali-14"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 4850695,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 15806940,
+      "costs": {
+        "activities_minor": 1824950,
+        "daily_living_minor": 1530000,
+        "flights_minor": 7410300,
+        "stay_minor": 3876000
+      },
+      "exception": null,
+      "floor": 7903470,
+      "id": "eval-1-0013",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 15806940,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-05-15",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-11",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-1-2027-05-11",
+        "stay-mid-2-lisbon",
+        [
+          "act-lisbon-14",
+          "act-lisbon-6",
+          "act-lisbon-13",
+          "act-lisbon-12",
+          "act-lisbon-5",
+          "act-lisbon-11",
+          "act-lisbon-10",
+          "act-lisbon-4",
+          "act-lisbon-9",
+          "act-lisbon-8",
+          "act-lisbon-3",
+          "act-lisbon-7"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 14641250,
+      "violations": []
+    },
+    {
+      "budget": 63784000,
+      "costs": {
+        "activities_minor": 3649900,
+        "daily_living_minor": 3672000,
+        "flights_minor": 20620320,
+        "stay_minor": 17361250
+      },
+      "exception": null,
+      "floor": 15946000,
+      "id": "eval-1-0014",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 63784000,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-06-25",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-20",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-06-20",
+        "stay-prem-1-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-4",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-3",
+          "act-seoul-2",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-1",
+          "act-seoul-9",
+          "act-seoul-8",
+          "act-seoul-7",
+          "act-seoul-6",
+          "act-seoul-5"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 45303470,
+      "violations": []
+    },
+    {
+      "budget": 6471284,
+      "costs": {},
+      "exception": null,
+      "floor": 7034005,
+      "id": "eval-1-0015",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 6471284,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-04-19",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-09",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 9876405,
+      "costs": {
+        "activities_minor": 331500,
+        "daily_living_minor": 3672000,
+        "flights_minor": 3634600,
+        "stay_minor": 2099500
+      },
+      "exception": null,
+      "floor": 9406100,
+      "id": "eval-1-0016",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 9876405,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-06-28",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-23",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-06-23",
+        "stay-budget-1-goa",
+        [
+          "act-goa-4",
+          "act-goa-16",
+          "act-goa-15",
+          "act-goa-9",
+          "act-goa-10",
+          "act-goa-2",
+          "act-goa-11",
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-14",
+          "act-goa-3",
+          "act-goa-12"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 9737600,
+      "violations": []
+    },
+    {
+      "budget": 11065072,
+      "costs": {
+        "activities_minor": 1326000,
+        "daily_living_minor": 3672000,
+        "flights_minor": 4085100,
+        "stay_minor": 1938000
+      },
+      "exception": null,
+      "floor": 8446620,
+      "id": "eval-1-0017",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 11065072,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-06-26",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-21",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-06-21",
+        "stay-budget-1-jaipur",
+        [
+          "act-jaipur-6",
+          "act-jaipur-1",
+          "act-jaipur-4",
+          "act-jaipur-9",
+          "act-jaipur-11",
+          "act-jaipur-2",
+          "act-jaipur-12",
+          "act-jaipur-13",
+          "act-jaipur-14",
+          "act-jaipur-15",
+          "act-jaipur-3",
+          "act-jaipur-5",
+          "act-jaipur-10",
+          "act-jaipur-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 11021100,
+      "violations": []
+    },
+    {
+      "budget": 43189860,
+      "costs": {
+        "activities_minor": 6196500,
+        "daily_living_minor": 5049000,
+        "flights_minor": 12728580,
+        "stay_minor": 12852000
+      },
+      "exception": null,
+      "floor": 21594930,
+      "id": "eval-1-0018",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 43189860,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-02-10",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-01-31",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-01-31",
+        "stay-budget-2-tokyo",
+        [
+          "act-tokyo-13",
+          "act-tokyo-2",
+          "act-tokyo-10",
+          "act-tokyo-7",
+          "act-tokyo-12",
+          "act-tokyo-4",
+          "act-tokyo-5",
+          "act-tokyo-11",
+          "act-tokyo-6",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-3",
+          "act-tokyo-15",
+          "act-tokyo-9",
+          "act-tokyo-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 36826080,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 32445520,
+      "costs": {
+        "activities_minor": 2465000,
+        "daily_living_minor": 1530000,
+        "flights_minor": 10545950,
+        "stay_minor": 5916000
+      },
+      "exception": null,
+      "floor": 8111380,
+      "id": "eval-1-0019",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 32445520,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-04-03",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-30",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-03-30",
+        "stay-mid-2-paris",
+        [
+          "act-paris-11",
+          "act-paris-4",
+          "act-paris-2",
+          "act-paris-5",
+          "act-paris-1",
+          "act-paris-10",
+          "act-paris-9",
+          "act-paris-15",
+          "act-paris-12",
+          "act-paris-3",
+          "act-paris-6",
+          "act-paris-7",
+          "act-paris-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 20456950,
+      "violations": []
+    },
+    {
+      "budget": 1795723,
+      "costs": {},
+      "exception": null,
+      "floor": 2040595,
+      "id": "eval-1-0020",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 1795723,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-07-25",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-22",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 13812437,
+      "costs": {
+        "activities_minor": 169575,
+        "daily_living_minor": 2754000,
+        "flights_minor": 7719105,
+        "stay_minor": 3068500
+      },
+      "exception": null,
+      "floor": 13541605,
+      "id": "eval-1-0021",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 13812437,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-04-17",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-12",
+        "travelers": 3
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-04-12",
+        "stay-budget-1-lisbon",
+        [
+          "act-lisbon-14",
+          "act-lisbon-13",
+          "act-lisbon-12",
+          "act-lisbon-11",
+          "act-lisbon-10",
+          "act-lisbon-9",
+          "act-lisbon-8",
+          "act-lisbon-5",
+          "act-lisbon-2",
+          "act-lisbon-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 13711180,
+      "violations": []
+    },
+    {
+      "budget": 10120950,
+      "costs": {
+        "activities_minor": 888250,
+        "daily_living_minor": 1224000,
+        "flights_minor": 6627960,
+        "stay_minor": 1356600
+      },
+      "exception": null,
+      "floor": 6747300,
+      "id": "eval-1-0022",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 10120950,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-04-18",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-15",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-1-2027-04-15",
+        "stay-budget-2-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-8",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-7",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-5",
+          "act-seoul-9",
+          "act-seoul-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 10096810,
+      "violations": []
+    },
+    {
+      "budget": 27485430,
+      "costs": {
+        "activities_minor": 2737425,
+        "daily_living_minor": 3213000,
+        "flights_minor": 11138400,
+        "stay_minor": 5426400
+      },
+      "exception": null,
+      "floor": 13742715,
+      "id": "eval-1-0023",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 27485430,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-03-21",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-15",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-03-15",
+        "stay-budget-2-nairobi",
+        [
+          "act-nairobi-14",
+          "act-nairobi-2",
+          "act-nairobi-13",
+          "act-nairobi-12",
+          "act-nairobi-1",
+          "act-nairobi-11",
+          "act-nairobi-10",
+          "act-nairobi-9",
+          "act-nairobi-8",
+          "act-nairobi-7",
+          "act-nairobi-6",
+          "act-nairobi-5",
+          "act-nairobi-4",
+          "act-nairobi-3"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 22515225,
+      "violations": []
+    },
+    {
+      "budget": 19771000,
+      "costs": {
+        "activities_minor": 248625,
+        "daily_living_minor": 1377000,
+        "flights_minor": 6106230,
+        "stay_minor": 4751500
+      },
+      "exception": null,
+      "floor": 4942750,
+      "id": "eval-1-0024",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 19771000,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-03-03",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-01",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-03-01",
+        "stay-prem-1-goa",
+        [
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-11",
+          "act-goa-3",
+          "act-goa-4"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 12483355,
+      "violations": []
+    },
+    {
+      "budget": 2707518,
+      "costs": {},
+      "exception": null,
+      "floor": 2942955,
+      "id": "eval-1-0025",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 2707518,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-03-26",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-20",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 7922132,
+      "costs": {
+        "activities_minor": 447525,
+        "daily_living_minor": 1377000,
+        "flights_minor": 2608310,
+        "stay_minor": 3488400
+      },
+      "exception": null,
+      "floor": 7473710,
+      "id": "eval-1-0026",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 7922132,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-07-13",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-05",
+        "travelers": 1
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-07-05",
+        "stay-budget-1-tokyo",
+        [
+          "act-tokyo-10",
+          "act-tokyo-2",
+          "act-tokyo-13",
+          "act-tokyo-12",
+          "act-tokyo-4",
+          "act-tokyo-11",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-3",
+          "act-tokyo-15",
+          "act-tokyo-9"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 7921235,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 22711864,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 3060000,
+        "flights_minor": 13559200,
+        "stay_minor": 5521600
+      },
+      "exception": null,
+      "floor": 16222760,
+      "id": "eval-1-0027",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 22711864,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-02-13",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-09",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-02-09",
+        "stay-budget-2-paris",
+        [
+          "act-paris-8",
+          "act-paris-9",
+          "act-paris-12",
+          "act-paris-10",
+          "act-paris-11",
+          "act-paris-1",
+          "act-paris-2",
+          "act-paris-3",
+          "act-paris-14"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 22140800,
+      "violations": []
+    },
+    {
+      "budget": 28510360,
+      "costs": {
+        "activities_minor": 3379600,
+        "daily_living_minor": 6732000,
+        "flights_minor": 6722820,
+        "stay_minor": 6664000
+      },
+      "exception": null,
+      "floor": 14255180,
+      "id": "eval-1-0028",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 28510360,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-08-06",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-27",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-07-27",
+        "stay-budget-2-bali",
+        [
+          "act-bali-11",
+          "act-bali-9",
+          "act-bali-10",
+          "act-bali-15",
+          "act-bali-17",
+          "act-bali-1",
+          "act-bali-5",
+          "act-bali-2",
+          "act-bali-8",
+          "act-bali-16",
+          "act-bali-13",
+          "act-bali-4",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12",
+          "act-bali-7",
+          "act-bali-14",
+          "act-bali-6"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 23498420,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 77936160,
+      "costs": {
+        "activities_minor": 3649900,
+        "daily_living_minor": 4896000,
+        "flights_minor": 23054720,
+        "stay_minor": 13566000
+      },
+      "exception": null,
+      "floor": 19484040,
+      "id": "eval-1-0029",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 77936160,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-05-19",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-12",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-05-12",
+        "stay-mid-2-lisbon",
+        [
+          "act-lisbon-14",
+          "act-lisbon-13",
+          "act-lisbon-12",
+          "act-lisbon-11",
+          "act-lisbon-10",
+          "act-lisbon-9",
+          "act-lisbon-8",
+          "act-lisbon-7",
+          "act-lisbon-6",
+          "act-lisbon-5",
+          "act-lisbon-4",
+          "act-lisbon-3",
+          "act-lisbon-2",
+          "act-lisbon-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 45166620,
+      "violations": []
+    },
+    {
+      "budget": 6085456,
+      "costs": {},
+      "exception": null,
+      "floor": 9508525,
+      "id": "eval-1-0030",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 6085456,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-03-28",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-26",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 14644820,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 3060000,
+        "flights_minor": 9130020,
+        "stay_minor": 2454800
+      },
+      "exception": null,
+      "floor": 14644820,
+      "id": "eval-1-0031",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 14644820,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-04-21",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-17",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-04-17",
+        "stay-budget-1-nairobi",
+        [
+          "act-nairobi-14",
+          "act-nairobi-2",
+          "act-nairobi-13",
+          "act-nairobi-12",
+          "act-nairobi-11",
+          "act-nairobi-10",
+          "act-nairobi-9",
+          "act-nairobi-8",
+          "act-nairobi-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 14644820,
+      "violations": []
+    },
+    {
+      "budget": 11381381,
+      "costs": {
+        "activities_minor": 331500,
+        "daily_living_minor": 3672000,
+        "flights_minor": 4167720,
+        "stay_minor": 3094000
+      },
+      "exception": null,
+      "floor": 9406100,
+      "id": "eval-1-0032",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 11381381,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-02-14",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-09",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-2-2027-02-09",
+        "stay-budget-2-goa",
+        [
+          "act-goa-9",
+          "act-goa-14",
+          "act-goa-11",
+          "act-goa-16",
+          "act-goa-10",
+          "act-goa-2",
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-15",
+          "act-goa-4",
+          "act-goa-3",
+          "act-goa-12"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 11265220,
+      "violations": []
+    },
+    {
+      "budget": 13638930,
+      "costs": {
+        "activities_minor": 290700,
+        "daily_living_minor": 2754000,
+        "flights_minor": 4765950,
+        "stay_minor": 2856000
+      },
+      "exception": null,
+      "floor": 6819465,
+      "id": "eval-1-0033",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 13638930,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-05-12",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-07",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-05-07",
+        "stay-budget-2-jaipur",
+        [
+          "act-jaipur-2",
+          "act-jaipur-15",
+          "act-jaipur-14",
+          "act-jaipur-13",
+          "act-jaipur-12",
+          "act-jaipur-11",
+          "act-jaipur-9",
+          "act-jaipur-4",
+          "act-jaipur-8",
+          "act-jaipur-1",
+          "act-jaipur-10"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 10666650,
+      "violations": []
+    },
+    {
+      "budget": 73862960,
+      "costs": {
+        "activities_minor": 5967000,
+        "daily_living_minor": 3672000,
+        "flights_minor": 23370580,
+        "stay_minor": 13770000
+      },
+      "exception": null,
+      "floor": 18465740,
+      "id": "eval-1-0034",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 73862960,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-05-26",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-05-21",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-05-21",
+        "stay-mid-2-tokyo",
+        [
+          "act-tokyo-11",
+          "act-tokyo-2",
+          "act-tokyo-6",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-10",
+          "act-tokyo-3",
+          "act-tokyo-12",
+          "act-tokyo-5",
+          "act-tokyo-4",
+          "act-tokyo-7",
+          "act-tokyo-13"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 46779580,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 8043648,
+      "costs": {},
+      "exception": null,
+      "floor": 10312370,
+      "id": "eval-1-0035",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 8043648,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-06-09",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-07",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 5697228,
+      "costs": {
+        "activities_minor": 130900,
+        "daily_living_minor": 2448000,
+        "flights_minor": 1500590,
+        "stay_minor": 1582700
+      },
+      "exception": null,
+      "floor": 5531290,
+      "id": "eval-1-0036",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 5697228,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-03-30",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-23",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-03-23",
+        "stay-budget-1-bali",
+        [
+          "act-bali-15",
+          "act-bali-10",
+          "act-bali-11",
+          "act-bali-9",
+          "act-bali-1",
+          "act-bali-2",
+          "act-bali-8",
+          "act-bali-16",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 5662190,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 20996985,
+      "costs": {
+        "activities_minor": 613700,
+        "daily_living_minor": 2448000,
+        "flights_minor": 14820600,
+        "stay_minor": 2713200
+      },
+      "exception": null,
+      "floor": 14581240,
+      "id": "eval-1-0037",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 20996985,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-07-25",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-22",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-07-22",
+        "stay-budget-2-lisbon",
+        [
+          "act-lisbon-14",
+          "act-lisbon-8",
+          "act-lisbon-13",
+          "act-lisbon-12",
+          "act-lisbon-5",
+          "act-lisbon-11",
+          "act-lisbon-10",
+          "act-lisbon-3",
+          "act-lisbon-9",
+          "act-lisbon-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 20595500,
+      "violations": []
+    },
+    {
+      "budget": 9507250,
+      "costs": {
+        "activities_minor": 912475,
+        "daily_living_minor": 918000,
+        "flights_minor": 3743570,
+        "stay_minor": 2261000
+      },
+      "exception": null,
+      "floor": 4753625,
+      "id": "eval-1-0038",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 9507250,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-06-21",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-16",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-06-16",
+        "stay-budget-2-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-4",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-3",
+          "act-seoul-2",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-1",
+          "act-seoul-9",
+          "act-seoul-8",
+          "act-seoul-7",
+          "act-seoul-6",
+          "act-seoul-5"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 7835045,
+      "violations": []
+    },
+    {
+      "budget": 43998040,
+      "costs": {
+        "activities_minor": 1824950,
+        "daily_living_minor": 3366000,
+        "flights_minor": 10225500,
+        "stay_minor": 9690000
+      },
+      "exception": null,
+      "floor": 10999510,
+      "id": "eval-1-0039",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 43998040,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-03-24",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-14",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-03-14",
+        "stay-mid-2-nairobi",
+        [
+          "act-nairobi-14",
+          "act-nairobi-13",
+          "act-nairobi-12",
+          "act-nairobi-11",
+          "act-nairobi-10",
+          "act-nairobi-9",
+          "act-nairobi-8",
+          "act-nairobi-7",
+          "act-nairobi-6",
+          "act-nairobi-5",
+          "act-nairobi-4",
+          "act-nairobi-3",
+          "act-nairobi-2",
+          "act-nairobi-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 25106450,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 6255957,
+      "costs": {},
+      "exception": null,
+      "floor": 9337250,
+      "id": "eval-1-0040",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 6255957,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-04-13",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-06",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 6222510,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 3060000,
+        "flights_minor": 1418310,
+        "stay_minor": 1744200
+      },
+      "exception": null,
+      "floor": 6222510,
+      "id": "eval-1-0041",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 6222510,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-07-13",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-04",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-07-04",
+        "stay-budget-1-jaipur",
+        [
+          "act-jaipur-9",
+          "act-jaipur-11",
+          "act-jaipur-12",
+          "act-jaipur-13",
+          "act-jaipur-14",
+          "act-jaipur-15",
+          "act-jaipur-8",
+          "act-jaipur-10",
+          "act-jaipur-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 6222510,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 15928037,
+      "costs": {
+        "activities_minor": 4131000,
+        "daily_living_minor": 2754000,
+        "flights_minor": 5216620,
+        "stay_minor": 3488400
+      },
+      "exception": null,
+      "floor": 11459020,
+      "id": "eval-1-0042",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 15928037,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-02-26",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-18",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-02-18",
+        "stay-budget-1-tokyo",
+        [
+          "act-tokyo-10",
+          "act-tokyo-2",
+          "act-tokyo-7",
+          "act-tokyo-13",
+          "act-tokyo-12",
+          "act-tokyo-4",
+          "act-tokyo-5",
+          "act-tokyo-11",
+          "act-tokyo-6",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-3",
+          "act-tokyo-15",
+          "act-tokyo-9",
+          "act-tokyo-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 15590020,
+      "violations": []
+    },
+    {
+      "budget": 14955580,
+      "costs": {
+        "activities_minor": 1232500,
+        "daily_living_minor": 1377000,
+        "flights_minor": 3829165,
+        "stay_minor": 5521600
+      },
+      "exception": null,
+      "floor": 7477790,
+      "id": "eval-1-0043",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 14955580,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-07-08",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-30",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-06-30",
+        "stay-budget-2-paris",
+        [
+          "act-paris-8",
+          "act-paris-12",
+          "act-paris-10",
+          "act-paris-11",
+          "act-paris-5",
+          "act-paris-2",
+          "act-paris-3",
+          "act-paris-14",
+          "act-paris-4",
+          "act-paris-1",
+          "act-paris-6",
+          "act-paris-9",
+          "act-paris-15",
+          "act-paris-7",
+          "act-paris-13"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 11960265,
+      "violations": []
+    },
+    {
+      "budget": 36353140,
+      "costs": {
+        "activities_minor": 2534700,
+        "daily_living_minor": 3672000,
+        "flights_minor": 5042115,
+        "stay_minor": 9996000
+      },
+      "exception": null,
+      "floor": 9088285,
+      "id": "eval-1-0044",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 36353140,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-04-16",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-09",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-04-09",
+        "stay-mid-2-bali",
+        [
+          "act-bali-16",
+          "act-bali-11",
+          "act-bali-9",
+          "act-bali-8",
+          "act-bali-2",
+          "act-bali-6",
+          "act-bali-5",
+          "act-bali-1",
+          "act-bali-4",
+          "act-bali-13",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12",
+          "act-bali-7",
+          "act-bali-14",
+          "act-bali-17",
+          "act-bali-15",
+          "act-bali-10"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 21244815,
+      "violations": []
+    },
+    {
+      "budget": 3565337,
+      "costs": {},
+      "exception": null,
+      "floor": 5485135,
+      "id": "eval-1-0045",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 3565337,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-02-17",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-11",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 8052730,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 1836000,
+        "flights_minor": 4602750,
+        "stay_minor": 1534250
+      },
+      "exception": null,
+      "floor": 7973000,
+      "id": "eval-1-0046",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 8052730,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-02-15",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-10",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-02-10",
+        "stay-budget-1-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-9",
+          "act-seoul-8",
+          "act-seoul-2",
+          "act-seoul-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 7973000,
+      "violations": []
+    },
+    {
+      "budget": 11506127,
+      "costs": {
+        "activities_minor": 823650,
+        "daily_living_minor": 1836000,
+        "flights_minor": 6573560,
+        "stay_minor": 2261000
+      },
+      "exception": null,
+      "floor": 7935260,
+      "id": "eval-1-0047",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 11506127,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-03-19",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-14",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-03-14",
+        "stay-budget-2-nairobi",
+        [
+          "act-nairobi-14",
+          "act-nairobi-5",
+          "act-nairobi-13",
+          "act-nairobi-12",
+          "act-nairobi-3",
+          "act-nairobi-2",
+          "act-nairobi-11",
+          "act-nairobi-10",
+          "act-nairobi-9",
+          "act-nairobi-8",
+          "act-nairobi-6",
+          "act-nairobi-1"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 11494210,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 16916700,
+      "costs": {
+        "activities_minor": 911625,
+        "daily_living_minor": 3213000,
+        "flights_minor": 4434195,
+        "stay_minor": 3712800
+      },
+      "exception": null,
+      "floor": 8458350,
+      "id": "eval-1-0048",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 16916700,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-06-24",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-18",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-06-18",
+        "stay-budget-2-goa",
+        [
+          "act-goa-9",
+          "act-goa-14",
+          "act-goa-5",
+          "act-goa-10",
+          "act-goa-2",
+          "act-goa-11",
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-3",
+          "act-goa-4",
+          "act-goa-12",
+          "act-goa-6"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 12271620,
+      "violations": []
+    },
+    {
+      "budget": 13159020,
+      "costs": {
+        "activities_minor": 816000,
+        "daily_living_minor": 1224000,
+        "flights_minor": 1588650,
+        "stay_minor": 4284000
+      },
+      "exception": null,
+      "floor": 3289755,
+      "id": "eval-1-0049",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 13159020,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-07-23",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-16",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-07-16",
+        "stay-mid-2-jaipur",
+        [
+          "act-jaipur-9",
+          "act-jaipur-3",
+          "act-jaipur-11",
+          "act-jaipur-12",
+          "act-jaipur-13",
+          "act-jaipur-14",
+          "act-jaipur-7",
+          "act-jaipur-15",
+          "act-jaipur-4",
+          "act-jaipur-8",
+          "act-jaipur-1",
+          "act-jaipur-5",
+          "act-jaipur-10",
+          "act-jaipur-2",
+          "act-jaipur-6"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 7912650,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 17147152,
+      "costs": {},
+      "exception": null,
+      "floor": 21433940,
+      "id": "eval-1-0050",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 17147152,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-07-09",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-02",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 21494925,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 4896000,
+        "flights_minor": 9415960,
+        "stay_minor": 6556900
+      },
+      "exception": null,
+      "floor": 20868860,
+      "id": "eval-1-0051",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 21494925,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-02-23",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-16",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-02-16",
+        "stay-budget-1-paris",
+        [
+          "act-paris-3",
+          "act-paris-1",
+          "act-paris-11",
+          "act-paris-15",
+          "act-paris-9",
+          "act-paris-8",
+          "act-paris-12",
+          "act-paris-10",
+          "act-paris-13",
+          "act-paris-2",
+          "act-paris-14"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 20868860,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 19529596,
+      "costs": {
+        "activities_minor": 3379600,
+        "daily_living_minor": 6732000,
+        "flights_minor": 4321740,
+        "stay_minor": 4522000
+      },
+      "exception": null,
+      "floor": 14255180,
+      "id": "eval-1-0052",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 19529596,
+        "currency": "INR",
+        "destination": "Bali",
+        "end_date": "2027-07-18",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-07-08",
+        "travelers": 4
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-mid-1-2027-07-08",
+        "stay-budget-1-bali",
+        [
+          "act-bali-17",
+          "act-bali-15",
+          "act-bali-10",
+          "act-bali-11",
+          "act-bali-9",
+          "act-bali-13",
+          "act-bali-5",
+          "act-bali-1",
+          "act-bali-2",
+          "act-bali-8",
+          "act-bali-16",
+          "act-bali-4",
+          "act-bali-18",
+          "act-bali-3",
+          "act-bali-12",
+          "act-bali-7",
+          "act-bali-14",
+          "act-bali-6"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 18955340,
+      "violations": [
+        "full_day_minimum"
+      ]
+    },
+    {
+      "budget": 18258340,
+      "costs": {
+        "activities_minor": 1824950,
+        "daily_living_minor": 2142000,
+        "flights_minor": 8370970,
+        "stay_minor": 4457400
+      },
+      "exception": null,
+      "floor": 9129170,
+      "id": "eval-1-0053",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 18258340,
+        "currency": "INR",
+        "destination": "Lisbon",
+        "end_date": "2027-03-31",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "activities",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-25",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-03-25",
+        "stay-mid-1-lisbon",
+        [
+          "act-lisbon-14",
+          "act-lisbon-2",
+          "act-lisbon-13",
+          "act-lisbon-12",
+          "act-lisbon-1",
+          "act-lisbon-11",
+          "act-lisbon-10",
+          "act-lisbon-9",
+          "act-lisbon-8",
+          "act-lisbon-7",
+          "act-lisbon-6",
+          "act-lisbon-5",
+          "act-lisbon-4",
+          "act-lisbon-3"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 16795320,
+      "violations": []
+    },
+    {
+      "budget": 53978400,
+      "costs": {
+        "activities_minor": 0,
+        "daily_living_minor": 2448000,
+        "flights_minor": 20620320,
+        "stay_minor": 10416750
+      },
+      "exception": null,
+      "floor": 13494600,
+      "id": "eval-1-0054",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 53978400,
+        "currency": "INR",
+        "destination": "Seoul",
+        "end_date": "2027-04-15",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-12",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-04-12",
+        "stay-prem-1-seoul",
+        [
+          "act-seoul-14",
+          "act-seoul-13",
+          "act-seoul-12",
+          "act-seoul-11",
+          "act-seoul-10",
+          "act-seoul-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 33485070,
+      "violations": []
+    },
+    {
+      "budget": 12710492,
+      "costs": {},
+      "exception": null,
+      "floor": 15888115,
+      "id": "eval-1-0055",
+      "probe_infeasible": true,
+      "request": {
+        "budget_minor": 12710492,
+        "currency": "INR",
+        "destination": "Nairobi",
+        "end_date": "2027-04-07",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-03-30",
+        "travelers": 3
+      },
+      "revisions": 0,
+      "selections": [
+        null,
+        null,
+        []
+      ],
+      "status": "infeasible",
+      "tier": "below_floor",
+      "total": null,
+      "violations": []
+    },
+    {
+      "budget": 5636520,
+      "costs": {
+        "activities_minor": 408850,
+        "daily_living_minor": 2142000,
+        "flights_minor": 1817300,
+        "stay_minor": 1259700
+      },
+      "exception": null,
+      "floor": 5219000,
+      "id": "eval-1-0056",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 5636520,
+        "currency": "INR",
+        "destination": "Goa",
+        "end_date": "2027-07-04",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "nature",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "flights",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-28",
+        "travelers": 2
+      },
+      "revisions": 1,
+      "selections": [
+        "flt-budget-1-2027-06-28",
+        "stay-budget-1-goa",
+        [
+          "act-goa-4",
+          "act-goa-15",
+          "act-goa-9",
+          "act-goa-10",
+          "act-goa-2",
+          "act-goa-11",
+          "act-goa-13",
+          "act-goa-1",
+          "act-goa-14",
+          "act-goa-3",
+          "act-goa-12",
+          "act-goa-6",
+          "act-goa-16"
+        ]
+      ],
+      "status": "completed",
+      "tier": "very_tight",
+      "total": 5627850,
+      "violations": []
+    },
+    {
+      "budget": 4255297,
+      "costs": {
+        "activities_minor": 51000,
+        "daily_living_minor": 1224000,
+        "flights_minor": 2042550,
+        "stay_minor": 856800
+      },
+      "exception": null,
+      "floor": 3223710,
+      "id": "eval-1-0057",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 4255297,
+        "currency": "INR",
+        "destination": "Jaipur",
+        "end_date": "2027-07-01",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "culture"
+          ],
+          "mobility_notes": "",
+          "pace": "relaxed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-06-28",
+        "travelers": 2
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-1-2027-06-28",
+        "stay-budget-2-jaipur",
+        [
+          "act-jaipur-2",
+          "act-jaipur-15",
+          "act-jaipur-14",
+          "act-jaipur-13",
+          "act-jaipur-12",
+          "act-jaipur-11",
+          "act-jaipur-9"
+        ]
+      ],
+      "status": "completed",
+      "tier": "tight",
+      "total": 4174350,
+      "violations": []
+    },
+    {
+      "budget": 12591220,
+      "costs": {
+        "activities_minor": 2065500,
+        "daily_living_minor": 1071000,
+        "flights_minor": 4242860,
+        "stay_minor": 3855600
+      },
+      "exception": null,
+      "floor": 6295610,
+      "id": "eval-1-0058",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 12591220,
+        "currency": "INR",
+        "destination": "Tokyo",
+        "end_date": "2027-02-24",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "beaches",
+            "food"
+          ],
+          "mobility_notes": "",
+          "pace": "balanced",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-02-18",
+        "travelers": 1
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-mid-2-2027-02-18",
+        "stay-budget-2-tokyo",
+        [
+          "act-tokyo-13",
+          "act-tokyo-3",
+          "act-tokyo-2",
+          "act-tokyo-10",
+          "act-tokyo-7",
+          "act-tokyo-12",
+          "act-tokyo-4",
+          "act-tokyo-5",
+          "act-tokyo-9",
+          "act-tokyo-11",
+          "act-tokyo-6",
+          "act-tokyo-14",
+          "act-tokyo-1",
+          "act-tokyo-15",
+          "act-tokyo-8"
+        ]
+      ],
+      "status": "completed",
+      "tier": "comfortable",
+      "total": 11234960,
+      "violations": []
+    },
+    {
+      "budget": 83475440,
+      "costs": {
+        "activities_minor": 4930000,
+        "daily_living_minor": 4896000,
+        "flights_minor": 21091900,
+        "stay_minor": 20706000
+      },
+      "exception": null,
+      "floor": 20868860,
+      "id": "eval-1-0059",
+      "probe_infeasible": false,
+      "request": {
+        "budget_minor": 83475440,
+        "currency": "INR",
+        "destination": "Paris",
+        "end_date": "2027-04-22",
+        "idempotency_key": null,
+        "origin": "Bengaluru",
+        "preferences": {
+          "dietary_notes": "",
+          "interests": [
+            "shopping",
+            "adventure"
+          ],
+          "mobility_notes": "",
+          "pace": "packed",
+          "priority_category": "stay",
+          "stay_type": "any"
+        },
+        "start_date": "2027-04-15",
+        "travelers": 4
+      },
+      "revisions": 0,
+      "selections": [
+        "flt-prem-1-2027-04-15",
+        "stay-mid-2-paris",
+        [
+          "act-paris-11",
+          "act-paris-7",
+          "act-paris-5",
+          "act-paris-1",
+          "act-paris-9",
+          "act-paris-15",
+          "act-paris-3",
+          "act-paris-6",
+          "act-paris-8",
+          "act-paris-12",
+          "act-paris-4",
+          "act-paris-2",
+          "act-paris-10",
+          "act-paris-13",
+          "act-paris-14"
+        ]
+      ],
+      "status": "completed",
+      "tier": "loose",
+      "total": 51623900,
+      "violations": []
+    }
+  ],
+  "seed": 1,
+  "tiers": {
+    "below_floor": 12,
+    "comfortable": 12,
+    "loose": 12,
+    "tight": 12,
+    "very_tight": 12
+  }
+}
