@@ -105,6 +105,36 @@ def test_es256_from_bearer_through_jwks_to_scoped_rest(
     assert all(value not in caplog.text for value in (token, settings.supabase_anon_key, jwk["x"]))
 
 
+def test_guest_cannot_read_stream_list_or_delete_another_users_trip(
+    settings, signing_pair, claims, monkeypatch,
+):
+    from test_supabase_repository import FakeRestLayer, _record
+
+    from app.repositories.trips import SupabaseTripRepository
+
+    private, jwk = signing_pair
+    guest_token = _sign(private, claims | {"is_anonymous": True})
+    settings.repository = "supabase"
+    settings.supabase_anon_key = "mock-publishable"
+    record = _record()
+    rest = FakeRestLayer()
+    rest.token_owner[guest_token] = claims["sub"]
+    monkeypatch.setattr(httpx, "request", rest.request)
+    monkeypatch.setattr(httpx, "get", Mock(return_value=httpx.Response(
+        200, json={"keys": [jwk]}, request=httpx.Request("GET", PROJECT),
+    )))
+    owner = SupabaseTripRepository(PROJECT, settings.supabase_anon_key, "jwt-a")
+    owner.create(record)
+    headers = {"Authorization": f"Bearer {guest_token}"}
+    path = f"/api/trips/{record.trip_id}"
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/trips", headers=headers).json()["items"] == []
+        assert client.get(path, headers=headers).status_code == 404
+        assert client.get(f"{path}/stream", headers=headers).status_code == 404
+        assert client.delete(path, headers=headers).status_code == 404
+    assert owner.get(record.trip_id) is not None
+
+
 def test_windows_tls_uses_verified_system_roots_and_honors_ca_overrides(monkeypatch):
     monkeypatch.setattr("app.supabase_http.sys.platform", "win32")
     monkeypatch.delenv("SSL_CERT_FILE", raising=False)
