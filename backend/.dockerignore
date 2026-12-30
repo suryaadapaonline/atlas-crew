@@ -1,0 +1,14 @@
+# Allow only the runtime package and packaging metadata into the build context.
+**
+!pyproject.toml
+!app/
+!app/**
+
+# Exclude generated files and credentials anywhere in the runtime tree.
+**/.env*
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/*.pem
+**/*.key
+**/*.sqlite3*

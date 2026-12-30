@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: atlas-crew-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: production
+      - key: LLM_MODE
+        value: fake
+      - key: GEMINI_DISABLED
+        value: "true"
+      - key: PROVIDER_MODE
+        value: mock
+      - key: REPOSITORY
+        value: supabase
+      - key: SUPABASE_JWT_MODE
+        value: jwks
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: API_CORS_ORIGINS
+        sync: false

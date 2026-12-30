@@ -112,3 +112,39 @@ The planner only treats populated validation messages as failures, focuses the f
 ## ADR-027: Persistence Recovery and Development Diagnostics
 
 PostgREST bulk inserts use a uniform set of keys, with absent itinerary fields sent as null. The final plan is written before itinerary rows, status, and logs so a partial save can still reopen. If an itinerary or log batch fails, each row is attempted once separately; log retries retain the `on_conflict=trip_id,seq` target and duplicate-ignore preference. A completed plan remains available with a generic save warning if any write fails. In development, the warning carries sanitized stage, HTTP status, Postgres code, message, details, and hint in a collapsed frontend section. Production trip reads remove those diagnostics, including on records originally saved in development. This gives developers the failing PostgREST response without showing credentials or changing the user's plan status.
+
+## ADR-028: Reproducible Planner Evaluation
+
+The evaluation uses the production graph, mock providers and FakeLLM with an injected fixed date and seeded requests. Budgets are relative to the same feasibility probe as the app. Canonical result JSON excludes volatile timestamps and runtime; an adjacent timing file retains measured per-plan runtime. A rerun compares canonical scenario results byte for byte. Quality violations remain visible rather than changing planner behavior to improve reported scores. CI compares a smaller workload against the first full measured baseline. FakeLLM adversarial checks do not establish real-model injection resistance. M7 is intentionally deferred; mock providers remain the current product data source.
+
+## ADR-029: Independent Exhaustive Oracle and Transient Recovery
+
+Round 1b supersedes ADR-028's probe-derived labels. An evaluation-only oracle enumerates all mock flight/stay pairs and activity subsets, and uses exhaustive daily order/assignment search with memoization. It imports neither feasibility math nor the sequencer. Essential feasibility retains ADR-016's optional activities and the documented living reserve; daily activity target feasibility is a separate exact search. Maximum spend and maximum activity count are separate comparison objectives, not a general travel-quality score. Original shortfalls retain explicit assignment witnesses or an exhaustive infeasibility reason.
+
+Natural workloads and scripted delayed-compliance revision coverage are reported separately. Cheapest-only and 1.00–1.03x budgets cannot guarantee two or three revisions when FakeLLM accepts revised ceilings in one round. Scripted ID-only choices exercise actual two-round, three-round, and cap-exhaustion graph paths without changing the revision limit. CI thresholds are derived from the new full measurements and their exact 60-case prefix.
+
+Provider timeout/rate-limit typed errors are retryable; empty results remain non-retryable. Only the budget barrier writes pending retries; successful parallel workers append to the existing retry-success reducer. This fixes simultaneous recovery writes without weakening the one-retry bound. The sequencer fills daily minima in earlier-compatible-slot order before distance, then keeps proximity ordering for extras. This small quality correction intentionally refines ADR-001's proximity ordering.
+
+## ADR-030 — Supabase guest sessions and storage limits
+
+The landing and login pages use Supabase anonymous sign-in. A guest receives an authenticated session with a unique user ID and a signed is_anonymous claim. The existing ownership policies apply to guests and permanent users on trips, items and logs. FastAPI checks the verified claim before counting stored trips. The database trigger applies the same five-trip ceiling to direct REST inserts and serializes concurrent guest inserts by owner. An idempotent replay returns its existing trip and deleting a saved trip frees a slot.
+
+The UI labels guest sessions and optionally sends a Turnstile token to Supabase Auth. Guest-to-account conversion is deferred because it requires an email verification and credential setup flow that preserves the guest user ID. The setup and retention procedures are in [DEMO_MODE.md](DEMO_MODE.md).
+
+## ADR-031 — Explicit Gemini opt-in and attempt caps
+
+Trip creation defaults to FakeLLM and the travel providers default to mock. Gemini requires backend LLM_MODE=gemini, configured credentials and a request with X-LLM-Mode set to gemini. GEMINI_DISABLED takes precedence. The frontend builds with the opt-in checkbox hidden by default and leaves it unchecked when enabled. A cap or disabled mode yields a visible message. Sample travel data remains marked when Gemini contributes to a plan.
+
+Gemini reserves a call immediately before each SDK attempt, including worker retries and schema repairs. A lock protects the per-run limit during parallel workers. A SQLite write transaction enforces both per-user and instance-wide UTC day limits across runs and restarts. SDK retries are disabled so the app can count all attempts. If storage is unavailable the reservation fails closed. This design assumes one backend instance using a persistent usage database path.
+
+## ADR-032 — Public demo API and browser hardening
+
+Trip submissions are subject to both authenticated-user and client-IP rate limits, the existing concurrent-run cap, and a bounded request body. The IP resolver trusts forwarding only when explicitly configured for the proxy topology. The API allows exact CORS origins from configuration and sends restrictive response headers. Production Swagger UI and ReDoc are disabled while the OpenAPI document remains available.
+
+Next.js sends CSP, MIME sniffing, referrer and frame protections. CSP allows explicit API and Supabase origins and optionally the Turnstile origin. The Cache Components static shell and theme initialization require inline scripts and styles. Production excludes unsafe-eval and blocks inline event handlers, embedding, and plugins.
+
+## ADR-033 — Render container and single-instance deployment
+
+Render is the default backend target under ADR-007. The Blueprint uses one manually scaled paid instance, one Uvicorn worker, a health probe and manual deploys. The runtime image runs without root privileges and receives deployment settings through the environment. The Vercel frontend calls the backend directly for SSE. Cloud Run remains an alternative with a one-instance target, instance-based billing and an explicit SSE request timeout.
+
+Live graph tasks, replay buffers and throttling belong to one process. Supabase persists saved data across restarts. Operators should expect an active run to be interrupted by a restart and should apply updates during quiet periods. The deployment smoke test proves guest authentication, one mock plan, stream completion and rate limiting with a temporarily lowered limit, then removes the test trips.

@@ -129,6 +129,10 @@ flowchart TD
 
 ## 7. Supabase schema and RLS
 
+### Offline evaluation (M8 Round 1)
+
+`evals.scenarios` generates seeded requests using an independent exhaustive candidate oracle. `evals.oracle` independently enumerates flight/stay pairs, activity subsets, daily assignments and permutations; essential feasibility and daily quality targets are measured separately. `python -m evals.run` invokes the compiled graph with mock providers, FakeLLM and a fixed date, records canonical scenario results and separate timing observations, reruns for determinism, and checks transient/persistent worker faults and adversarial descriptions. Scripted revision-depth coverage is separate from natural workload statistics. `docs/EVALS.md` and its SVG chart are generated from those results. CI compares a reduced run with its measured full-run prefix. The optional Gemini sample is explicitly invoked and capped; it is never part of CI. M7 live providers are intentionally deferred.
+
 The versioned migration in `supabase/migrations/` creates `public.trips`, `public.itinerary_items`, and `public.agent_logs`. Every table has a `user_id` reference to `auth.users` with cascading deletion. The trip UUID is the canonical persistent identifier; the API renders it as the existing 32-character hex string.
 
 - `trips` stores the validated request, run status, final plan JSON, total minor-unit cost, revision count, timestamps, and optional idempotency key. A partial unique index scopes non-null idempotency keys by user.

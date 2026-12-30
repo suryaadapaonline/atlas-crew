@@ -16,11 +16,20 @@ out/
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.local.example
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+gemini-usage.sqlite3*
+
+# Other local build and test output
+.vercel/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
