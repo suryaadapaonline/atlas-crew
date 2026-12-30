@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     provider_mode: Literal["mock", "live"] = "mock"
     llm_mode: Literal["fake", "gemini"] = "fake"
     default_currency: Literal["INR", "USD", "EUR", "GBP", "JPY"] = "INR"
-    max_revisions: int = Field(default=3, ge=1, le=5)
+    max_revisions: int = Field(default=3, ge=1, le=3)
 
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
     gemini_disabled: bool = False
