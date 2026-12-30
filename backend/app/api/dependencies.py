@@ -18,6 +18,7 @@ class CurrentUser(BaseModel):
     user_id: str
     access_token: str = Field(repr=False)
     expires_at: int
+    is_anonymous: bool = False
 
 
 async def get_current_user(
@@ -42,4 +43,5 @@ async def get_current_user(
         user_id=claims["sub"],
         access_token=token,
         expires_at=int(claims["exp"]),
+        is_anonymous=claims.get("is_anonymous") is True,
     )

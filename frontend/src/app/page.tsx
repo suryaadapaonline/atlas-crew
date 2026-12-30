@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Compass, Plane, Sparkles } from "lucide-react";
+import { DemoButton } from "@/components/demo-button";
 
 export default function Home() {
   return (
@@ -16,12 +17,15 @@ export default function Home() {
             Bring your dates, budget, and the things you love. A team of travel specialists turns
             them into a considered plan you can follow day by day.
           </p>
-          <Link
-            href="/trips/new"
-            className="mt-8 inline-flex min-h-11 items-center justify-center rounded-md border border-primary-bg bg-primary-bg px-5 py-2.5 font-semibold text-primary-text shadow-sm transition-colors duration-fast ease-standard hover:brightness-110"
-          >
-            Plan your trip <ArrowRight aria-hidden="true" className="ml-2" size={18} />
-          </Link>
+          <div className="mt-8 flex flex-wrap items-start gap-3">
+            <Link
+              href="/trips/new"
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-primary-bg bg-primary-bg px-5 py-2.5 font-semibold text-primary-text shadow-sm transition-colors duration-fast ease-standard hover:brightness-110"
+            >
+              Plan your trip <ArrowRight aria-hidden="true" className="ml-2" size={18} />
+            </Link>
+            <DemoButton />
+          </div>
         </div>
         <div className="rounded-xl border border-line bg-surface p-6 shadow-md sm:p-8">
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-brass">

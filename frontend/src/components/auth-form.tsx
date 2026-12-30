@@ -9,6 +9,8 @@ import { validateAuthInput } from "@/lib/auth/validation";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseConfigurationMessage } from "@/lib/supabase/config";
 import { PrimaryButton } from "@/components/primary-button";
+import { Captcha, captchaSiteKey } from "@/components/captcha";
+import { DemoButton } from "@/components/demo-button";
 import type { AuthMode } from "@/lib/auth/types";
 
 type FieldErrors = Partial<Record<"email" | "password", string>>;
@@ -32,6 +34,8 @@ export function AuthForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const configurationError = getSupabaseConfigurationMessage();
   const isSignup = mode === "signup";
 
@@ -41,6 +45,10 @@ export function AuthForm({
     setConfirmationEmail(null);
     if (configurationError) {
       setFormError(configurationError);
+      return;
+    }
+    if (captchaSiteKey && !captchaToken) {
+      setFormError("Complete the security check to continue.");
       return;
     }
     const nextErrors = validateAuthInput(mode, email, password);
@@ -60,6 +68,7 @@ export function AuthForm({
           email: email.trim(),
           password,
           options: {
+            captchaToken,
             emailRedirectTo: `${window.location.origin}/login?next=${encodeURIComponent(destination)}`,
           },
         });
@@ -79,6 +88,7 @@ export function AuthForm({
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
+          options: { captchaToken },
         });
         if (error) {
           logAuthFailure(error);
@@ -101,6 +111,10 @@ export function AuthForm({
       );
     } finally {
       setSubmitting(false);
+      if (captchaSiteKey) {
+        setCaptchaToken(undefined);
+        setCaptchaAttempt((count) => count + 1);
+      }
     }
   }
 
@@ -220,9 +234,11 @@ export function AuthForm({
           </ul>
         )}
       </div>
+      <Captcha onToken={setCaptchaToken} attempt={captchaAttempt} />
       <PrimaryButton type="submit" disabled={submitting || Boolean(configurationError)}>
         {submitting ? "Please wait…" : isSignup ? "Create account" : "Log in"}
       </PrimaryButton>
+      {!isSignup && <DemoButton nextPath={destination} />}
       <p className="text-sm text-ink-muted">
         {isSignup ? "Already have an account? " : "New to Atlas Crew? "}
         <Link className="font-semibold text-ink underline" href={isSignup ? "/login" : "/signup"}>

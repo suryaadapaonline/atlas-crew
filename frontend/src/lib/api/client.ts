@@ -160,6 +160,7 @@ export async function createTrip(
   request: CreateTripRequest,
   options: {
     idempotencyKey?: string;
+    llmMode?: "fake" | "gemini";
     signal?: AbortSignal;
     authClient?: SessionAuthClient;
     fetcher?: typeof fetch;
@@ -168,6 +169,7 @@ export async function createTrip(
 ): Promise<CreateTripResult> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
+  if (options.llmMode === "gemini") headers.set("X-LLM-Mode", "gemini");
   const response = await fetchWithSession(
     `${getApiBaseUrl()}/api/trips`,
     {

@@ -4,17 +4,28 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/app/login/page";
 import { AuthForm } from "@/components/auth-form";
+import { DemoButton } from "@/components/demo-button";
 import { SavedTripsDashboard } from "@/components/saved-trips-dashboard";
 
-const { auth, router, listTrips, deleteTrip } = vi.hoisted(() => ({
-  auth: { signUp: vi.fn(), signInWithPassword: vi.fn() },
+const { auth, router, listTrips, deleteTrip, navigateAfterSignIn } = vi.hoisted(() => ({
+  auth: {
+    signUp: vi.fn(),
+    signInWithPassword: vi.fn(),
+    signInAnonymously: vi.fn(),
+    getSession: vi.fn(),
+  },
   router: { replace: vi.fn(), refresh: vi.fn() },
   listTrips: vi.fn(),
   deleteTrip: vi.fn(),
+  navigateAfterSignIn: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth }) }));
+vi.mock("@/lib/auth/redirect", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth/redirect")>();
+  return { ...actual, navigateAfterSignIn };
+});
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
   return { ...actual, listTrips, deleteTrip };
@@ -46,8 +57,37 @@ beforeEach(() => {
     error: null,
   });
   auth.signInWithPassword.mockResolvedValue({ error: { message: "Invalid login credentials" } });
+  auth.getSession.mockResolvedValue({ data: { session: null } });
+  auth.signInAnonymously.mockResolvedValue({ data: { session: {} }, error: null });
   listTrips.mockResolvedValue({ items: [], offset: 0, limit: 12 });
   deleteTrip.mockResolvedValue(undefined);
+});
+
+describe("demo sign-in", () => {
+  it("creates an anonymous session and navigates to the planner", async () => {
+    render(<DemoButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Try the demo" }));
+    await waitFor(() => expect(navigateAfterSignIn).toHaveBeenCalledWith("/trips/new"));
+    expect(auth.signInAnonymously).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an existing session", async () => {
+    auth.getSession.mockResolvedValueOnce({ data: { session: {} } });
+    render(<DemoButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Try the demo" }));
+    await waitFor(() => expect(navigateAfterSignIn).toHaveBeenCalled());
+    expect(auth.signInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it("shows a safe message when guest sign-in is rate limited", async () => {
+    auth.signInAnonymously.mockResolvedValueOnce({ error: { status: 429, message: "raw error" } });
+    render(<DemoButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Try the demo" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Too many demo sign-in attempts/,
+    );
+    expect(navigateAfterSignIn).not.toHaveBeenCalled();
+  });
 });
 
 describe("auth page interactions", () => {

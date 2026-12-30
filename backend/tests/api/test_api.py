@@ -247,6 +247,132 @@ def test_rate_limit_returns_429_and_retry_after() -> None:
         assert second.json()["error"]["code"] == "rate_limited"
 
 
+@pytest.mark.parametrize("limit", ["user", "ip"])
+def test_trip_creation_limits_user_and_ip_independently(limit) -> None:
+    cfg = _settings(
+        api_rate_limit_per_minute=1 if limit == "user" else 10,
+        api_ip_limit_per_minute=1 if limit == "ip" else 10,
+    )
+    app = _test_app(cfg, rate_limit_key_resolver=lambda request, _: request.headers["test-ip"])
+    owner = "test-user"
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=owner, access_token="mock-token", expires_at=4_000_000_000,
+    )
+    with TestClient(app) as client:
+        def create(ip):
+            return client.post("/api/trips", json=_request_payload(), headers={"test-ip": ip})
+
+        assert create("198.51.100.1").status_code == 202
+        if limit == "ip":
+            owner = "another-user"
+        rejected = create("198.51.100.1" if limit == "ip" else "198.51.100.2")
+        assert rejected.status_code == 429
+        assert int(rejected.headers["Retry-After"]) > 0
+        owner = "third-user"
+        assert create("198.51.100.3").status_code == 202
+
+
+def test_guest_trip_cap_allows_idempotent_replays_and_deleting_to_free_a_slot() -> None:
+    app = _test_app(_settings())
+    guest = True
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id="guest-user", access_token="mock-token", expires_at=4_000_000_000,
+        is_anonymous=guest,
+    )
+    with TestClient(app) as client:
+        def create(key):
+            return client.post("/api/trips", json=_request_payload(), headers={"Idempotency-Key": key})
+
+        ids = []
+        for index in range(5):
+            response = create(f"guest-trip-{index}")
+            assert response.status_code == 202
+            ids.append(response.json()["trip_id"])
+            _wait_until_done(client, ids[-1])
+        assert create("guest-trip-0").json()["trip_id"] == ids[0]
+        rejected = create("guest-trip-5")
+        assert rejected.status_code == 429
+        assert rejected.json()["error"]["code"] == "guest_trip_limit"
+        assert client.delete(f"/api/trips/{ids[0]}").status_code == 204
+        response = create("guest-trip-5")
+        assert response.status_code == 202
+        _wait_until_done(client, response.json()["trip_id"])
+        guest = False
+        assert create("registered-trip").status_code == 202
+
+
+@pytest.mark.parametrize("gemini_disabled", [False, True])
+def test_fake_is_default_even_when_gemini_is_configured_and_opt_in_respects_kill_switch(
+    tmp_path, gemini_disabled,
+) -> None:
+    settings = Settings(
+        _env_file=None, app_env="production", llm_mode="gemini", gemini_api_key="mock-key",
+        gemini_usage_db=tmp_path / "usage.sqlite3", gemini_disabled=gemini_disabled,
+    )
+    modes = []
+
+    def factory(config):
+        modes.append(config.llm_mode)
+        return FakeLLM()
+
+    with TestClient(_test_app(settings, llm_factory=factory)) as client:
+        result = client.post("/api/trips", json=_request_payload())
+        assert result.status_code == 202
+        _wait_until_done(client, result.json()["trip_id"])
+        assert modes == ["fake"]
+        assert not settings.gemini_usage_db.exists()
+        result = client.post("/api/trips", json=_request_payload(), headers={"X-LLM-Mode": "gemini"})
+        assert result.status_code == (403 if gemini_disabled else 202)
+        if not gemini_disabled:
+            _wait_until_done(client, result.json()["trip_id"])
+            assert modes == ["fake", "gemini"]
+
+
+def test_exhausted_gemini_daily_limit_rejects_only_opted_in_runs(tmp_path) -> None:
+    cfg = Settings(
+        _env_file=None, llm_mode="gemini", gemini_api_key="mock-key",
+        gemini_daily_calls=0, gemini_usage_db=tmp_path / "usage.sqlite3",
+    )
+    with TestClient(_test_app(cfg)) as client:
+        rejected = client.post("/api/trips", json=_request_payload(), headers={"X-LLM-Mode": "gemini"})
+        assert rejected.status_code == 429
+        assert rejected.json()["error"]["code"] == "gemini_limit"
+        assert 1 <= int(rejected.headers["Retry-After"]) <= 86400
+        assert client.post("/api/trips", json=_request_payload()).status_code == 202
+
+
+def test_production_api_blocks_oversize_bodies_and_enforces_cors_and_security_headers() -> None:
+    origin = "https://atlas.example"
+    cfg = _settings(app_env="production", api_cors_origins=[origin], api_max_request_bytes=1024)
+    with TestClient(_test_app(cfg)) as client:
+        def preflight(request_origin):
+            return client.options("/api/trips", headers={
+                "Origin": request_origin, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Authorization,X-LLM-Mode",
+            })
+
+        allowed = preflight(origin)
+        denied = preflight("https://other.example")
+        assert allowed.status_code == 200
+        assert allowed.headers["Access-Control-Allow-Origin"] == origin
+        assert denied.status_code == 400
+        assert "Access-Control-Allow-Origin" not in denied.headers
+        fixed_length = client.post("/api/trips", content=b"x" * 1025, headers={"Origin": origin})
+        chunked = client.post("/api/trips", content=iter([b"x" * 600, b"x" * 600]))
+        for rejected in (fixed_length, chunked):
+            assert rejected.status_code == 413
+            assert rejected.json()["error"]["code"] == "request_too_large"
+        assert fixed_length.headers["Access-Control-Allow-Origin"] == origin
+        assert client.get("/docs").status_code == 404
+        for response in (allowed, denied, fixed_length, chunked, client.get("/health")):
+            assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+            assert response.headers["X-Frame-Options"] == "DENY"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+    with pytest.raises(ValueError, match="exact HTTP"):
+        _settings(app_env="production", api_cors_origins=["*"])
+
+
 def test_concurrent_run_cap_returns_429_and_retry_after() -> None:
     class SlowFakeLLM(FakeLLM):
         def propose_allocation_weights(self, request, feasibility):
@@ -358,7 +484,7 @@ def test_proxy_forwarding_is_ignored_unless_configured_and_resolver_is_pluggable
     }
     request = Request(scope)
     assert default_rate_limit_key(request, 0) == "10.0.0.3"
-    assert default_rate_limit_key(request, 1) == "198.51.100.9"
+    assert default_rate_limit_key(request, 1) == "10.0.0.4"
     assert default_rate_limit_key(request, 2) == "198.51.100.9"
 
 

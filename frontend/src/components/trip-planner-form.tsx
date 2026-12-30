@@ -52,6 +52,7 @@ export function TripPlannerForm() {
   const [errors, setErrors] = useState<TripFormErrors>({});
   const [interestDraft, setInterestDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [useGemini, setUseGemini] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const idempotency = useRef<{ fingerprint: string; key: string } | null>(null);
 
@@ -87,11 +88,15 @@ export function TripPlannerForm() {
     setSubmitting(true);
     try {
       const request = toTripRequest(values);
-      const fingerprint = JSON.stringify(request);
+      const llmMode = useGemini ? "gemini" : "fake";
+      const fingerprint = JSON.stringify({ request, llmMode });
       if (!idempotency.current || idempotency.current.fingerprint !== fingerprint) {
         idempotency.current = { fingerprint, key: crypto.randomUUID() };
       }
-      const result = await createTrip(request, { idempotencyKey: idempotency.current.key });
+      const result = await createTrip(request, {
+        idempotencyKey: idempotency.current.key,
+        llmMode,
+      });
       router.push(`/trips/${encodeURIComponent(result.trip_id)}`);
     } catch (error) {
       setRequestError(describeApiFailure(error));
@@ -344,6 +349,17 @@ export function TripPlannerForm() {
         </Field>
       </section>
 
+      {process.env.NEXT_PUBLIC_ENABLE_GEMINI === "true" && (
+        <label className="flex items-center gap-2 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={useGemini}
+            onChange={(event) => setUseGemini(event.target.checked)}
+            disabled={submitting}
+          />
+          AI mode (Gemini)
+        </label>
+      )}
       {requestError && (
         <p
           role="alert"

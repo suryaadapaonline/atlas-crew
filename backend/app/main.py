@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.jwt_auth import SupabaseJWTVerifier
 from app.api.routes import default_rate_limit_key, router
 from app.api.run_manager import GraphFactory, LLMFactory, ProviderFactory, TripRunManager
+from app.api.security import SECURITY_HEADERS, SecurityMiddleware
 from app.config import Settings, get_settings
 from app.repositories.trips import SupabaseTripRepository, TripRepository
 from app.schemas.events import AgentEvent
@@ -29,6 +30,8 @@ def create_app(
         title=cfg.app_name,
         version="0.2.0",
         description="Multi-agent AI travel planner with deterministic budget negotiation and SSE events.",
+        docs_url=None if cfg.app_env == "production" else "/docs",
+        redoc_url=None if cfg.app_env == "production" else "/redoc",
     )
     app.state.settings = cfg
     manager_kwargs = {"repository": repository}
@@ -52,8 +55,15 @@ def create_app(
             allow_origins=cfg.api_cors_origins,
             allow_credentials=True,
             allow_methods=["GET", "POST", "DELETE"],
-            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", "X-LLM-Mode"],
+            expose_headers=["Retry-After"],
         )
+    app.add_middleware(
+        SecurityMiddleware,
+        max_request_bytes=cfg.api_max_request_bytes,
+        development=cfg.app_env != "production",
+        allowed_origins=cfg.api_cors_origins,
+    )
 
     @app.exception_handler(RequestValidationError)
     async def request_validation_handler(
@@ -103,9 +113,18 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        del request, exc
+        del exc
+        headers = SECURITY_HEADERS.copy()
+        origin = request.headers.get("origin")
+        if origin is not None and origin in cfg.api_cors_origins:
+            headers |= {
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Credentials": "true",
+                "Vary": "Origin",
+            }
         return JSONResponse(
             status_code=500,
+            headers=headers,
             content={
                 "error": {
                     "code": "internal_error",

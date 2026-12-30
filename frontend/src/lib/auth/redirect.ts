@@ -42,3 +42,8 @@ export function loginPathForCurrentPage(
   if (safeReason) params.set("reason", safeReason);
   return `/login?${params.toString()}`;
 }
+
+export function navigateAfterSignIn(nextPath: string) {
+  // The production router may have prefetched a redirect before the session existed.
+  window.location.replace(safeNextPath(nextPath, "/trips/new"));
+}

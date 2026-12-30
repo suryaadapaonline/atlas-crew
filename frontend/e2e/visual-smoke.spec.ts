@@ -23,6 +23,12 @@ const authUser = {
   identities: [],
   created_at: "2026-12-01T00:00:00.000Z",
 };
+const guestUser = {
+  ...authUser,
+  id: "c3333333-3333-4333-8333-333333333333",
+  email: "",
+  is_anonymous: true,
+};
 
 let authServer: Server;
 let privateKeyPem: string;
@@ -91,8 +97,9 @@ test.beforeAll(async () => {
         .end(JSON.stringify({ keys: [publicJwk] }));
       return;
     }
-    if (url.pathname.endsWith("/token") && request.method === "POST") {
-      const accessToken = createVisualJwt(privateKeyPem);
+    if (request.method === "POST" && /\/(?:signup|token)$/.test(url.pathname)) {
+      const anonymous = url.pathname.endsWith("/signup");
+      const accessToken = createVisualJwt(privateKeyPem, anonymous);
       response.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           access_token: accessToken,
@@ -100,7 +107,7 @@ test.beforeAll(async () => {
           expires_in: 3600,
           expires_at: Math.floor(Date.now() / 1000) + 3600,
           refresh_token: "visual-test-refresh-token",
-          user: authUser,
+          user: anonymous ? guestUser : authUser,
         }),
       );
       return;
@@ -184,6 +191,37 @@ test("protected routes render with a session and redirect guests without sending
   } finally {
     await guest.close();
   }
+});
+
+test("protected routes accept demo sign-in and send security headers", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const pathname of ["/", "/login"]) {
+    const response = await page.goto(pathname);
+    const headers = response?.headers() ?? {};
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["content-security-policy"]).toContain(authOrigin);
+    if (test.info().project.name === "production") {
+      expect(headers["content-security-policy"]).not.toContain("'unsafe-eval'");
+    }
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    await expect(page.getByRole("button", { name: "Try the demo" })).toBeVisible();
+  }
+  await page.goto("/");
+  await Promise.all([
+    page.waitForResponse((response) => response.url() === authOrigin + "/auth/v1/signup"),
+    page.getByRole("button", { name: "Try the demo" }).click(),
+  ]);
+  await expect(page).toHaveURL("/trips/new");
+  await expect(page.getByText("Guest session")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where would you like to go?" })).toBeVisible();
+  await assertNoNextErrorOverlay(page);
+  expect(errors).toEqual([]);
 });
 
 test("protected routes submit invalid and valid planner forms through the real backend", async ({
@@ -514,7 +552,8 @@ async function installTripMocks(
   });
 }
 
-function createVisualJwt(privateKey: string): string {
+function createVisualJwt(privateKey: string, anonymous = false): string {
+  const user = anonymous ? guestUser : authUser;
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const header = encode({ alg: "RS256", kid: signingKeyId, typ: "JWT" });
@@ -522,8 +561,9 @@ function createVisualJwt(privateKey: string): string {
     iss: `${authOrigin}/auth/v1`,
     aud: "authenticated",
     role: "authenticated",
-    sub: authUser.id,
-    email: authUser.email,
+    sub: user.id,
+    email: user.email,
+    is_anonymous: anonymous,
     iat: now,
     exp: now + 3600,
     session_id: "c2222222-2222-4222-8222-222222222222",

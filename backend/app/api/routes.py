@@ -3,7 +3,8 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Annotated
+from ipaddress import ip_address
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -26,11 +27,17 @@ def default_rate_limit_key(request: Request, trusted_proxy_count: int) -> str:
     peer = request.client.host if request.client else "unknown"
     if trusted_proxy_count <= 0:
         return peer
-    addresses = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
-    if not addresses:
+    addresses = [
+        part.strip()
+        for value in request.headers.getlist("x-forwarded-for")
+        for part in value.split(",")
+    ]
+    if len(addresses) < trusted_proxy_count:
         return peer
-    client_index = max(0, len(addresses) - trusted_proxy_count - 1)
-    return addresses[client_index]
+    try:
+        return str(ip_address(addresses[-trusted_proxy_count]))
+    except ValueError:
+        return peer
 
 router = APIRouter()
 
@@ -43,7 +50,7 @@ async def healthcheck(request: Request) -> HealthResponse:
         status="ok",
         env=settings.app_env,
         provider_mode=settings.provider_mode,
-        llm_mode=settings.llm_mode,
+        llm_mode="fake" if settings.gemini_disabled else settings.llm_mode,
     )
 
 
@@ -53,6 +60,8 @@ async def healthcheck(request: Request) -> HealthResponse:
     status_code=202,
     tags=["trips"],
     responses={
+        403: {"model": ApiErrorResponse, "description": "Requested AI mode is unavailable."},
+        413: {"model": ApiErrorResponse, "description": "Trip request exceeds the size limit."},
         422: {"model": ApiErrorResponse, "description": "Invalid trip request."},
         429: {"model": ApiErrorResponse, "description": "Rate or concurrency limit reached."},
     },
@@ -62,6 +71,7 @@ async def create_trip(
     request: Request,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
+    llm_mode: Literal["fake", "gemini"] = Header(default="fake", alias="X-LLM-Mode"),
 ) -> CreateTripResponse:
     """Validate and queue an owned trip run without waiting for graph execution."""
     key = idempotency_header or trip_request.idempotency_key
@@ -72,7 +82,9 @@ async def create_trip(
                 status_code=422,
                 detail={"code": "invalid_idempotency_key", "message": "Idempotency-Key must be 1–128 characters."},
             )
-    client_key = user.user_id
+    client_key = request.app.state.rate_limit_key_resolver(
+        request, request.app.state.settings.api_trusted_proxy_count
+    )
     manager: TripRunManager = request.app.state.run_manager
     try:
         record, _created = await manager.create_run(
@@ -81,6 +93,8 @@ async def create_trip(
             access_token=user.access_token,
             idempotency_key=key,
             client_key=client_key,
+            is_anonymous=user.is_anonymous,
+            llm_mode=llm_mode,
         )
     except RunLimitError as exc:
         if exc.code == "persistence_unavailable":
@@ -89,11 +103,16 @@ async def create_trip(
                 detail={"code": "persistence_unavailable", "message": "Trip storage is temporarily unavailable."},
                 headers={"Retry-After": str(exc.retry_after)},
             ) from None
-        message = (
-            "Too many trip runs are active."
-            if exc.code == "too_many_active_runs"
-            else "Request rate limit reached."
-        )
+        if exc.code == "gemini_disabled":
+            raise HTTPException(
+                status_code=403,
+                detail={"code": exc.code, "message": "Gemini is unavailable. Turn off AI mode to continue."},
+            ) from None
+        message = {
+            "too_many_active_runs": "Too many trip runs are active.",
+            "guest_trip_limit": "Guests can keep five trips. Delete a saved trip to continue.",
+            "gemini_limit": "Gemini daily limit reached or unavailable. Turn off AI mode to continue.",
+        }.get(exc.code, "Request rate limit reached.")
         raise HTTPException(
             status_code=429,
             detail={"code": exc.code, "message": message},

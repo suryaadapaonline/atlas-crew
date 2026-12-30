@@ -1,5 +1,6 @@
 """Unit tests for GeminiClient using a mocked SDK."""
 
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import httpx
@@ -15,6 +16,7 @@ from app.llm.errors import (
     LLMValidationError,
 )
 from app.llm.gemini import GeminiClient
+from app.llm.quota import check_quota
 from app.schemas.plan import FeasibilityResult
 from app.schemas.trip_request import TripPreferences, TripRequest
 
@@ -86,6 +88,48 @@ def _settings(**overrides) -> Settings:
 def test_timeout_setting_defaults_to_60_seconds_and_accepts_override():
     assert Settings(_env_file=None).llm_timeout_seconds == 60.0
     assert Settings(_env_file=None, llm_timeout_seconds=12.0).llm_timeout_seconds == 12.0
+
+
+def test_daily_quota_counts_retry_and_repair_attempts_across_clients(tmp_path):
+    settings = _settings(gemini_usage_db=tmp_path / "usage.sqlite3", gemini_daily_calls=3)
+    client = GeminiClient(
+        settings, user_id="guest", sleeper=lambda _: None,
+        sdk_client=MockSDK([
+            ServerError(503, {"error": {"message": "temporary"}}),
+            _response("not-json"),
+            _response('{"flights_pct":40,"stay_pct":35,"activities_pct":25,"rationale":"repaired"}'),
+        ]),
+    )
+    assert client.propose_allocation_weights(_request(), _feasibility()).rationale == "repaired"
+    assert client.get_call_count() == 3
+    restarted = GeminiClient(settings, user_id="different-user", sdk_client=MockSDK([]))
+    with pytest.raises(LLMBudgetExceededError, match="Daily Gemini limit"):
+        restarted.propose_allocation_weights(_request(), _feasibility())
+    assert restarted.get_call_count() == 0
+
+
+def test_quota_reservations_are_atomic_for_concurrent_workers(tmp_path):
+    settings = _settings(
+        gemini_usage_db=tmp_path / "usage.sqlite3", gemini_daily_calls=5, gemini_user_daily_calls=2,
+    )
+
+    def reserve(owner):
+        try:
+            check_quota(settings, owner, reserve=True)
+        except LLMBudgetExceededError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(reserve, ["guest"] * 8)) == 2
+        assert sum(pool.map(reserve, map(str, range(8)))) == 3
+
+
+def test_kill_switch_prevents_any_sdk_attempt():
+    client = GeminiClient(_settings(gemini_disabled=True), sdk_client=MockSDK([]))
+    with pytest.raises(LLMBudgetExceededError, match="disabled"):
+        client.propose_allocation_weights(_request(), _feasibility())
+    assert client.get_call_count() == 0
 
 
 def test_valid_structured_response():

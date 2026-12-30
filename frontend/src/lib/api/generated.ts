@@ -756,6 +756,7 @@ export interface operations {
       query?: never;
       header?: {
         "Idempotency-Key"?: string | null;
+        "X-LLM-Mode"?: "fake" | "gemini";
       };
       path?: never;
       cookie?: never;
@@ -773,6 +774,24 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CreateTripResponse"];
+        };
+      };
+      /** @description Requested AI mode is unavailable. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApiErrorResponse"];
+        };
+      };
+      /** @description Trip request exceeds the size limit. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApiErrorResponse"];
         };
       };
       /** @description Invalid trip request. */

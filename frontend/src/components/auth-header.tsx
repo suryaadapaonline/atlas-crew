@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 export function AuthHeader() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
+  const [guest, setGuest] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,11 +20,13 @@ export function AuthHeader() {
       void supabase.auth.getSession().then(({ data }) => {
         if (!active) return;
         setEmail(data.session?.user.email ?? null);
+        setGuest(data.session?.user.is_anonymous === true);
         setReady(true);
       });
       const { data } = supabase.auth.onAuthStateChange((_event, session) => {
         if (active) {
           setEmail(session?.user.email ?? null);
+          setGuest(session?.user.is_anonymous === true);
           setReady(true);
         }
       });
@@ -52,6 +55,7 @@ export function AuthHeader() {
       setError("Sign out could not contact Supabase. Please retry.");
     }
     setEmail(null);
+    setGuest(false);
     router.replace("/");
     router.refresh();
   }
@@ -65,14 +69,21 @@ export function AuthHeader() {
         <span className="text-ink-muted" role="status">
           Loading account
         </span>
-      ) : email ? (
+      ) : email || guest ? (
         <>
           <Link href="/trips" className="rounded-md px-2 py-2 font-medium text-ink hover:underline">
             My trips
           </Link>
-          <span className="hidden max-w-48 truncate text-ink-muted sm:inline" title={email}>
-            {email}
-          </span>
+          {guest ? (
+            <span className="text-ink-muted">Guest session</span>
+          ) : (
+            <span
+              className="hidden max-w-48 truncate text-ink-muted sm:inline"
+              title={email ?? undefined}
+            >
+              {email}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void signOut()}

@@ -3,8 +3,9 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     max_revisions: int = Field(default=3, ge=1, le=5)
 
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
+    gemini_disabled: bool = False
+    gemini_daily_calls: int = Field(default=200, ge=0)
+    gemini_user_daily_calls: int = Field(default=48, ge=0)
+    gemini_usage_db: Path = Path("gemini-usage.sqlite3")
     llm_fast_model: str = "gemini-3.8-flash"
     llm_manager_model: str = "gemini-3.8-flash"
     llm_timeout_seconds: float = Field(default=60.0, gt=0.0)
@@ -46,6 +51,8 @@ class Settings(BaseSettings):
     activity_slack_threshold_minor: int = Field(default=5000, ge=0)
 
     api_rate_limit_per_minute: int = Field(default=30, ge=1)
+    api_ip_limit_per_minute: int = Field(default=60, ge=1)
+    api_max_request_bytes: int = Field(default=32768, ge=1)
     api_rate_limit_window_seconds: int = Field(default=60, ge=1)
     api_max_concurrent_runs: int = Field(default=4, ge=1)
     api_sse_heartbeat_seconds: float = Field(default=15.0, gt=0.0)
@@ -61,6 +68,19 @@ class Settings(BaseSettings):
     supabase_jwt_secret: SecretStr = Field(default=SecretStr(""))
     supabase_jwt_aud: str = "authenticated"
     supabase_jwt_leeway_seconds: int = Field(default=30, ge=0, le=60)
+
+    @model_validator(mode="after")
+    def check_origins(self) -> "Settings":
+        for origin in self.api_cors_origins:
+            url = urlsplit(origin)
+            if (
+                url.scheme not in {"http", "https"} or not url.hostname
+                or url.username is not None or "*" in origin
+                or origin != f"{url.scheme}://{url.netloc}"
+                or any(c.isspace() for c in origin)
+            ):
+                raise ValueError("API_CORS_ORIGINS requires exact HTTP(S) origins.")
+        return self
 
     @property
     def show_auth_diagnostics(self) -> bool:

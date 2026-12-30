@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable
+from threading import Lock
 from typing import Any, TypeVar
 
 import httpx
@@ -35,6 +36,7 @@ from app.llm.prompts.manager_finalize import build_finalize_prompt
 from app.llm.prompts.manager_plan import build_manager_plan_prompt
 from app.llm.prompts.optimizer import build_optimizer_prompt
 from app.llm.prompts.stay import build_stay_prompt
+from app.llm.quota import check_quota
 from app.schemas.candidates import ActivityCandidate, FlightCandidate, StayCandidate
 from app.schemas.events import LLMMetrics
 from app.schemas.plan import (
@@ -58,11 +60,19 @@ class GeminiClient:
         settings: Settings | None = None,
         *,
         sdk_client: Any | None = None,
+        user_id: str | None = None,
         sleeper: Callable[[float], None] = time.sleep,
         jitter: Callable[[float], float] | None = None,
     ) -> None:
         self.settings = settings or get_settings()
-        self._client = sdk_client or genai.Client(api_key=self.settings.gemini_api_key.get_secret_value())
+        self._user_id = user_id or "cli"
+        self._lock = Lock()
+        self.limit_warning: str | None = None
+        self._client = sdk_client or genai.Client(
+            api_key=self.settings.gemini_api_key.get_secret_value(),
+            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+        )
+        self._track_daily = sdk_client is None or user_id is not None
         self._sleeper = sleeper
         self._jitter = jitter or random.uniform
         self._metrics: list[LLMMetrics] = []
@@ -77,9 +87,16 @@ class GeminiClient:
         return self._call_count
 
     def _reserve_api_call(self) -> None:
-        if self._call_count >= self.settings.llm_max_calls_per_run:
-            raise LLMBudgetExceededError("Per-run LLM call cap exceeded.")
-        self._call_count += 1
+        with self._lock:
+            try:
+                if self._call_count >= self.settings.llm_max_calls_per_run:
+                    raise LLMBudgetExceededError("Per-run LLM call cap exceeded.")
+                if self._track_daily or self.settings.gemini_disabled:
+                    check_quota(self.settings, self._user_id, reserve=True)
+            except LLMBudgetExceededError as exc:
+                self.limit_warning = str(exc)
+                raise
+            self._call_count += 1
 
     def _is_daily_quota_error(self, exc: ClientError) -> bool:
         marker = (str(exc) + " " + repr(getattr(exc, "response_json", {}))).lower()

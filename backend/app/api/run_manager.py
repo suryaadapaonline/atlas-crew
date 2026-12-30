@@ -8,6 +8,8 @@ import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 from langgraph.graph.state import CompiledStateGraph
@@ -16,8 +18,10 @@ from app.api.event_bus import RunEventBus
 from app.config import Settings
 from app.graph.builder import build_trip_graph
 from app.llm.client import LLMClient
+from app.llm.errors import LLMBudgetExceededError
 from app.llm.fake import FakeLLM
 from app.llm.gemini import GeminiClient
+from app.llm.quota import check_quota
 from app.providers.registry import ProviderBundle, get_providers
 from app.repositories.trips import (
     InMemoryTripRepository,
@@ -33,6 +37,7 @@ LLMFactory = Callable[[Settings], LLMClient]
 ProviderFactory = Callable[[Settings], ProviderBundle]
 GraphFactory = Callable[..., CompiledStateGraph]
 logger = logging.getLogger(__name__)
+GUEST_TRIP_LIMIT = 5  # Also enforced by the guest trip quota migration.
 
 _SECRET_ASSIGNMENT = re.compile(
     r"(?i)\b(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)\b"
@@ -109,7 +114,7 @@ class TripRunManager:
     ) -> None:
         self.settings = settings
         self.repository = repository or InMemoryTripRepository()
-        self.llm_factory = llm_factory or self._make_llm
+        self.llm_factory = llm_factory
         self.providers_factory = providers_factory
         self.graph_factory = graph_factory
         self.events: dict[str, RunEventBus] = {}
@@ -123,9 +128,6 @@ class TripRunManager:
         self._local_records: dict[str, TripRecord] = {}
         self._persistence_failed: set[str] = set()
 
-    def _make_llm(self, settings: Settings) -> LLMClient:
-        return GeminiClient(settings) if settings.llm_mode == "gemini" else FakeLLM()
-
     async def create_run(
         self,
         *,
@@ -134,6 +136,8 @@ class TripRunManager:
         access_token: str,
         idempotency_key: str | None,
         client_key: str,
+        is_anonymous: bool = False,
+        llm_mode: Literal["fake", "gemini"] = "fake",
     ) -> tuple[TripRecord, bool]:
         """Create and schedule a run; return ``(record, was_created)``."""
         async with self._lock:
@@ -156,11 +160,34 @@ class TripRunManager:
                     self._idempotency[idem] = (persisted, None)
                     return persisted, False
 
-            retry_after = self._check_rate_limit(client_key)
+            retry_after = self._check_rate_limit(user_id, client_key)
             if retry_after:
                 raise RunLimitError(retry_after)
             if self._active_runs >= self.settings.api_max_concurrent_runs:
                 raise RunLimitError(1, code="too_many_active_runs")
+            if llm_mode == "gemini":
+                if (
+                    self.settings.llm_mode != "gemini"
+                    or self.settings.gemini_disabled
+                    or not self.settings.gemini_api_key.get_secret_value()
+                ):
+                    raise RunLimitError(1, code="gemini_disabled")
+                try:
+                    await asyncio.to_thread(check_quota, self.settings, user_id)
+                except LLMBudgetExceededError:
+                    now = datetime.now(UTC)
+                    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                    raise RunLimitError(math.ceil((midnight - now).total_seconds()), code="gemini_limit") from None
+            if is_anonymous:
+                try:
+                    excess = await asyncio.to_thread(
+                        repository.list_for_user, user_id, offset=GUEST_TRIP_LIMIT - 1, limit=1
+                    )
+                except Exception as exc:
+                    _log_stage_failure("check_guest_trip_limit", exc)
+                    raise RunLimitError(1, code="persistence_unavailable") from exc
+                if excess:
+                    raise RunLimitError(1, code="guest_trip_limit")
 
             trip_id = uuid4().hex
             record = TripRecord(
@@ -178,6 +205,8 @@ class TripRunManager:
             try:
                 await asyncio.to_thread(repository.create, record)
             except Exception as exc:
+                if isinstance(exc, SupabasePersistenceError) and exc.code == "PT429":
+                    raise RunLimitError(1, code="guest_trip_limit") from None
                 _log_stage_failure("create_trip", exc)
                 raise RunLimitError(1, code="persistence_unavailable") from exc
             if record.trip_id != requested_trip_id:
@@ -198,24 +227,38 @@ class TripRunManager:
             )
             self._active_runs += 1
             task = asyncio.create_task(
-                self._execute(record, repository), name=f"trip-run-{trip_id}"
+                self._execute(record, repository, llm_mode), name=f"trip-run-{trip_id}"
             )
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
             return record, True
 
-    def _check_rate_limit(self, client_key: str) -> int:
+    def _check_rate_limit(self, user_id: str, client_key: str) -> int:
         now = time.monotonic()
         window = self.settings.api_rate_limit_window_seconds
-        timestamps = self._client_requests[client_key]
-        while timestamps and now - timestamps[0] >= window:
-            timestamps.popleft()
-        if len(timestamps) >= self.settings.api_rate_limit_per_minute:
-            return math.ceil(window - (now - timestamps[0]))
-        timestamps.append(now)
+        for key, timestamps in list(self._client_requests.items()):
+            while timestamps and now - timestamps[0] >= window:
+                timestamps.popleft()
+            if not timestamps:
+                del self._client_requests[key]
+        limits = {
+            f"user:{user_id}": self.settings.api_rate_limit_per_minute,
+            f"ip:{client_key}": self.settings.api_ip_limit_per_minute,
+        }
+        waits = [
+            math.ceil(window - (now - self._client_requests[key][0]))
+            for key, cap in limits.items()
+            if len(self._client_requests.get(key, ())) >= cap
+        ]
+        if waits:
+            return max(waits)
+        for key in limits:
+            self._client_requests[key].append(now)
         return 0
 
-    async def _execute(self, record: TripRecord, repository: TripRepository) -> None:
+    async def _execute(
+        self, record: TripRecord, repository: TripRepository, llm_mode: Literal["fake", "gemini"]
+    ) -> None:
         bus = self.events[record.trip_id]
         initial_state = {
             "trip_id": record.trip_id,
@@ -234,7 +277,13 @@ class TripRunManager:
             except Exception as exc:  # noqa: BLE001 - storage failure must not stop planning.
                 _log_stage_failure("status_running", exc)
                 self._persistence_failed.add(record.trip_id)
-            llm = await asyncio.to_thread(self.llm_factory, self.settings)
+            if self.llm_factory:
+                cfg = self.settings.model_copy(update={"llm_mode": llm_mode})
+                llm = await asyncio.to_thread(self.llm_factory, cfg)
+            elif llm_mode == "gemini":
+                llm = await asyncio.to_thread(GeminiClient, self.settings, user_id=record.user_id)
+            else:
+                llm = FakeLLM()
             providers = await asyncio.to_thread(self.providers_factory, self.settings)
             graph: CompiledStateGraph = await asyncio.to_thread(
                 self.graph_factory,
@@ -271,6 +320,13 @@ class TripRunManager:
 
             if final_plan is None:
                 raise RuntimeError("Graph completed without a final plan.")
+            if isinstance(llm, GeminiClient) and llm.limit_warning:
+                final_plan = self._with_warning(final_plan, llm.limit_warning)
+                warning = await bus.publish(AgentEvent(
+                    trip_id=record.trip_id, run_seq=0, agent="system",
+                    event_type="warning", message=llm.limit_warning,
+                ))
+                persisted_events.append(warning.model_dump(mode="json") | {"user_id": record.user_id})
             record.status = final_plan.status
             record.final_plan = final_plan
 
